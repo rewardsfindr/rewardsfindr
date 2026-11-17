@@ -13,7 +13,7 @@
 //   4. Bounce/arm blank; CAPTURE_JSON required before advancing
 //   5. All cards done → onSuccess + onClose
 //
-// Chase, Amex, Wells Fargo, Citi, and US Bank each save a structured snapshot on the phone.
+// Chase, Amex, Wells Fargo, Citi, US Bank, and Capital One each save a structured snapshot on the phone.
 //
 // Key timing note for Amex:
 //   Amex fires ReadOffersHubPresentation (REPLACE) BEFORE CARD_SWITCHED
@@ -73,7 +73,8 @@ import {
   buildWellsCaptureWhenReadyJs,
   WELLS_CAPTURE_READY_TIMEOUT_MS,
   WELLS_CAPTURE_POLL_MS,
-} from './sync/wellsFargoSync.js';import {
+} from './sync/wellsFargoSync.js';
+import {
   buildCitiOfferCaptureJs,
   buildCitiOffersVisibleJs,
   buildCitiForceLoginJs,
@@ -94,6 +95,7 @@ import {
   US_BANK_CAPTURE_STABLE_MS,
   US_BANK_LOGIN_URL,
 } from './sync/usBankSync.js';
+import { buildCapitalOneOfferCaptureJs, buildCapitalOneOffersVisibleJs, buildCapitalOneReadJs } from './sync/capitalOneSync.js';
 import { parseCardLabel }                                 from './sync/cardLabel.js';
 import {
   SYNC_MODES,
@@ -891,6 +893,18 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       return;
     }
 
+    if (bank === 'capital_one') {
+      webViewRef.current?.injectJavaScript(buildCapitalOneOfferCaptureJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
+      if (!url) return;
+      const onLogin = (config.loginPaths || []).some(p => url.includes(p.toLowerCase()));
+      const onOffers = !onLogin && (config.offersPaths || []).some(p => url.includes(p.toLowerCase()));
+      setOnOffersPage(onOffers);
+      setOnLoginPage(onLogin && !onOffers);
+      return;
+    }
+
+
     if (bank === 'amex') {
       const { onOffersPage: onOffers, onLogin } = amexHandleLoadEnd({
         url,
@@ -1214,6 +1228,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         return;
       }
       startAmexCapture();
+      return;
+    }
+
+    if (bank === 'capital_one') {
+      setCurrentCard('Capital One');
+      webViewRef.current?.injectJavaScript(buildCapitalOneOfferCaptureJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneReadJs());
       return;
     }
 
@@ -1820,7 +1841,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     const isWells = bank === 'wells_fargo';
     const isCiti = bank === 'citi';
     const isUsBank = bank === 'us_bank';
-    if (!isAmex && !isWells && !isCiti && !isUsBank && !fullCardName) {
+    const isCapOne = bank === 'capital_one';
+    if (!isAmex && !isWells && !isCiti && !isUsBank && !isCapOne && !fullCardName) {
       throw new Error('Could not read the Chase card name. Nothing was saved.');
     }
     const result = await saveCardSnapshot(user.uid, isWells
@@ -1847,6 +1869,14 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
           phase: '',
           json: payload,
         }
+      : isCapOne
+      ? {
+          bank: 'capital_one',
+          cardName: 'Capital One',
+          cardLast4: null,
+          phase: '',
+          json: payload,
+        }
       : isAmex
       ? {
           bank,
@@ -1867,13 +1897,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         });
 
     const savedCard = {
-      cardName: isWells ? 'Wells Fargo' : isUsBank ? 'US Bank' : (fullCardName || 'Unknown Card'),
+      cardName: isWells ? 'Wells Fargo' : isUsBank ? 'US Bank' : isCapOne ? 'Capital One' : (fullCardName || 'Unknown Card'),
       count: result.synced ?? 0,
-      phase: isWells || isCiti || isUsBank ? '' : phase,
+      phase: isWells || isCiti || isUsBank || isCapOne ? '' : phase,
     };
     syncedCardsRef.current = replaceCardPass(syncedCardsRef.current, savedCard);
 
-    if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank') {
+    if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'capital_one') {
       setSyncing(false);
       const total = syncedCardsRef.current.reduce((sum, card) => sum + card.count, 0);
       setMode(SYNC_MODES.DONE);
@@ -2356,6 +2386,27 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         return;
       }
 
+      if (data.type === 'CAPONE_ON_OFFERS' && bank === 'capital_one') {
+        offersRedirectRef.current = false;
+        setOnLoginPage(false);
+        setOnOffersPage(true);
+        return;
+      }
+
+      if (data.type === 'CAPONE_CAPTURE_UNAVAILABLE' && bank === 'capital_one') {
+        if (!syncStartedRef.current) return;
+        syncStartedRef.current = false;
+        setSyncStarted(false);
+        setSyncing(false);
+        setSwitching(false);
+        Alert.alert(
+          'Could not read Capital One offers',
+          'Stay on the offers page and try again. Nothing was changed.'
+        );
+        return;
+      }
+
+
       if (data.type === 'US_BANK_OFFERS' && bank === 'us_bank') {
         if (!syncStartedRef.current) return;
         clearStepTimer();
@@ -2366,6 +2417,17 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         });
         return;
       }
+
+      if (data.type === 'CAPONE_OFFERS' && bank === 'capital_one') {
+        if (!syncStartedRef.current) return;
+        await handleCaptureResult({
+          payload: data.offers,
+          cardLabel: 'Capital One',
+          phase: '',
+        });
+        return;
+      }
+
 
       // ── Amex JSON capture ─────────────────────────────────────
       if (data.type === 'CAPTURE_JSON' && bank === 'amex') {
@@ -2605,6 +2667,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                   ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
                 : bank === 'citi' ? buildCitiOfferCaptureJs()
                 : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
+                : bank === 'capital_one' ? buildCapitalOneOfferCaptureJs()
                 : undefined
               }
               onMessage={handleMessage}

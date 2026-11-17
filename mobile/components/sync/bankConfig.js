@@ -74,7 +74,7 @@ export const BANK_CONFIG = {
     offersPaths: ['/nga/products-offers/merchantoffers', 'merchantoffers'],
     loginPaths: ['/login', '/signon', '/sign-on', 'parent-interstitial', 'pageNotFound', 'www.citi.com'],
   },
-  us_bank: {
+us_bank: {
     // Open Account login first — cashback-deals / stale cookies bounce signed-out
     // users to www.usbank.com marketing. After sign-on, SyncWebView goToOffers →
     // offersUrl (Cash Back Deals). Force-login also recovers marketing/home shells.
@@ -85,5 +85,15 @@ export const BANK_CONFIG = {
     color: '#0c2074',
     offersPaths: ['cashback-deals', 'dominjection/cashback-deals'],
     loginPaths: ['/auth/login', 'www.usbank.com'],
+  },
+  capital_one: {
+    // Marketing entry — signed-in session lands on capitaloneoffers.com/feed.
+    // Do not use the stale capitalone.com/card-benefits/offers path.
+    url: 'https://www.capitalone.com/',
+    offersUrl: 'https://capitaloneoffers.com/feed',
+    label: 'Capital One Offers',
+    color: '#d03027',
+    offersPaths: ['capitaloneoffers.com/feed', 'capitaloneoffers.com'],
+    loginPaths: ['/sign-in', '/signin', '/login', '/auth', 'verified.capitalone.com', 'myaccounts'],
   },
 };

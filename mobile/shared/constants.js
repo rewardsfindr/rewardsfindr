@@ -156,7 +156,7 @@ export const STORES = [
 export const BANK_LIST = [
   { id: 'chase',       label: 'Chase',           supported: true  },
   { id: 'amex',        label: 'Amex',            supported: true  },
-  { id: 'capital_one', label: 'Capital One',     supported: false },
+  { id: 'capital_one', label: 'Capital One',     supported: true  },
   { id: 'citi',        label: 'Citi',            supported: true  },
   { id: 'us_bank',     label: 'US Bank',         supported: true  },
   { id: 'wells_fargo', label: 'Wells Fargo',     supported: true  },
@@ -171,7 +171,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Which banks are supported?',
-    a: 'Currently Chase, American Express, Wells Fargo, Citi, and US Bank. Capital One, Bank of America, and Bilt are coming soon.',
+a: 'Currently Chase, American Express, Wells Fargo, Citi, US Bank, and Capital One. Discover, Bank of America, and Bilt are coming soon.',
   },
   {
     q: 'Is my data secure?',
