@@ -127,6 +127,7 @@ import {
 import {
   buildOpenWindowRedirectJs,
   shouldAllowSyncWebViewNavigation,
+  buildContainOpenWindowsJs,
 } from './sync/syncWebViewNavigation.js';
 import BankLogoIcon from './BankLogoIcon.js';
 
@@ -2679,18 +2680,25 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
               ref={webViewRef}
               source={{ uri: config.url }}
               injectedJavaScriptBeforeContentLoaded={
-                bank === 'chase' ? buildChaseOfferCaptureJs()
-                : bank === 'wells_fargo'
-                  ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
-                : bank === 'citi' ? buildCitiOfferCaptureJs()
-                : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
-                : bank === 'capital_one' ? buildCapitalOneOfferCaptureJs()
-                : undefined
+                // Contain window.open / target=_blank in-sheet for every bank.
+                // Cap One especially opens capitaloneoffers.com as a new window.
+                [
+                  buildContainOpenWindowsJs(),
+                  bank === 'chase' ? buildChaseOfferCaptureJs()
+                  : bank === 'wells_fargo'
+                    ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
+                  : bank === 'citi' ? buildCitiOfferCaptureJs()
+                  : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
+                  : bank === 'capital_one' ? buildCapitalOneOfferCaptureJs()
+                  : '',
+                ].filter(Boolean).join('\n')
               }
               onMessage={handleMessage}
               onNavigationStateChange={handleNavigationStateChange}
               onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
-              setSupportMultipleWindows={true}
+              // false: Android treats window.open as same-document navigation.
+              // onOpenWindow remains as a fallback if a new window is still created.
+              setSupportMultipleWindows={false}
               onOpenWindow={handleOpenWindow}
               onLoadStart={(event) => {
                 setPageLoaded(false);
@@ -2795,8 +2803,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                         : 'Auto-sync stopped. Try again, or sync manually from the offers page.')}
                 </Text>
               </View>
-            ) : null}
-            {renderFooter()}
+            ) : null}            {renderFooter()}
           </View>
         </SafeAreaView>
       </View>
