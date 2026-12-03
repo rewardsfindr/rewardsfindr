@@ -94,6 +94,7 @@ us_bank: {
     label: 'Capital One Offers',
     color: '#d03027',
     offersPaths: ['capitaloneoffers.com/feed', 'capitaloneoffers.com'],
-    loginPaths: ['/sign-in', '/signin', '/login', '/auth', 'verified.capitalone.com', 'myaccounts'],
+    // myaccounts is post-auth account hub (not sign-in) — redirect to offers from there.
+    loginPaths: ['/sign-in', '/signin', '/login', '/auth', 'verified.capitalone.com'],
   },
 };

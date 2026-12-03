@@ -707,6 +707,21 @@ export function shouldClearOffersChromeOnLoadStart(bank) {
 }
 
 /**
+ * Post-auth Cap One account hub (myaccounts) — not the offers feed and not
+ * sign-in. Sync should send the WebView to offersUrl from here.
+ */
+export function shouldRedirectCapitalOneToOffers(url) {
+  const lower = String(url || '').toLowerCase();
+  if (!lower) return false;
+  if (lower.includes('capitaloneoffers.com')) return false;
+  if (lower.includes('verified.capitalone.com')) return false;
+  if (lower.includes('/sign-in') || lower.includes('/signin') || lower.includes('/login')) {
+    return false;
+  }
+  return lower.includes('myaccounts.capitalone.com');
+}
+
+/**
  * Cap One loadEnd chrome from a URL. Returns null for unknown/iframe URLs so
  * callers leave onOffersPage / onLoginPage unchanged (do not clear Sync Offers).
  */

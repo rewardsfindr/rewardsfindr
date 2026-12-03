@@ -105,6 +105,7 @@ import {
   capitalOneChromeFromLoadEndUrl,
   isCapitalOneSyncOffersReady,
   shouldClearOffersChromeOnLoadStart,
+  shouldRedirectCapitalOneToOffers,
 } from './sync/capitalOneSync.js';
 import { parseCardLabel }                                 from './sync/cardLabel.js';
 import {
@@ -941,6 +942,11 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
           if (!syncStartedRef.current) return;
           webViewRef.current?.injectJavaScript(buildCapitalOneExpandThenReadJs());
         }, 1200);
+      }
+      // Signed-in session often lands on myaccounts welcome (blank in WebView).
+      // Send it to the offers feed so Sync Offers can appear.
+      if (shouldRedirectCapitalOneToOffers(url)) {
+        goToOffers();
       }
       // Only promote/clear from top-level Cap One URLs. Ignore iframe loadEnds
       // (ads/analytics) so they cannot hide Sync Offers.

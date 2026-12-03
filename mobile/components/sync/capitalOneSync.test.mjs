@@ -19,6 +19,7 @@ import {
   capitalOneChromeFromLoadEndUrl,
   isCapitalOneSyncOffersReady,
   shouldClearOffersChromeOnLoadStart,
+  shouldRedirectCapitalOneToOffers,
   stripCapitalOneOffers,
 } from './capitalOneSync.js';
 
@@ -289,6 +290,30 @@ test('Cap One loadEnd ignores unknown iframe URLs and does not clear Sync Offers
     capitalOneChromeFromLoadEndUrl('https://www.capitalone.com/sign-in', paths),
     { onOffersPage: false, onLoginPage: true }
   );
+  // myaccounts is post-auth hub — not login chrome (redirect helper sends to feed).
+  assert.equal(
+    capitalOneChromeFromLoadEndUrl('https://myaccounts.capitalone.com/welcome', paths),
+    null
+  );
+  assert.equal(BANK_CONFIG.capital_one.loginPaths.includes('myaccounts'), false);
+});
+
+test('Cap One post-auth myaccounts welcome redirects to offers feed', () => {
+  assert.equal(
+    shouldRedirectCapitalOneToOffers('https://myaccounts.capitalone.com/welcome'),
+    true
+  );
+  assert.equal(
+    shouldRedirectCapitalOneToOffers('https://capitaloneoffers.com/feed'),
+    false
+  );
+  assert.equal(
+    shouldRedirectCapitalOneToOffers('https://verified.capitalone.com/auth/signin'),
+    false
+  );
+  const syncSource = readRepoFile('..', 'SyncWebView.js');
+  assert.match(syncSource, /shouldRedirectCapitalOneToOffers/);
+  assert.match(syncSource, /shouldRedirectCapitalOneToOffers\(url\)[\s\S]{0,80}goToOffers\(\)/);
 });
 
 test('stripCapitalOneOffers builds stable bankOfferIds and skips PromotedAffiliate', () => {
