@@ -171,7 +171,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Which banks are supported?',
-a: 'Currently Chase, American Express, Wells Fargo, Citi, US Bank, and Capital One. Discover, Bank of America, and Bilt are coming soon.',
+a: 'Currently Chase, American Express, Wells Fargo, Citi, US Bank, and Capital One. Bank of America and Bilt are coming soon.',
   },
   {
     q: 'Is my data secure?',

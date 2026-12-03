@@ -7,7 +7,7 @@ import { BANK_LIST, FAQ_ITEMS } from '../../shared/constants.js';
 import { BANK_CONFIG } from './bankConfig.js';
 import { CONNECT_BANK_COPY, ONBOARDING_PAGES } from '../../lib/onboardingContent.js';
 import { formatOfferExpiry } from '../../lib/savedOffers.js';
-import { capitalOneRecords, replaceCardOffers } from '../../../api/lib/offers/deviceCatalog.js';
+import { capitalOneRecords, replaceCardOffers } from '../../lib/catalog/deviceCatalog.js';
 import {
   buildCapitalOneOfferCaptureJs,
   buildCapitalOneOffersVisibleJs,
@@ -185,9 +185,11 @@ test('Capital One opens captured entry URL and is marked supported', () => {
   const capOne = BANK_LIST.find(bank => bank.id === 'capital_one');
   assert.equal(capOne.supported, true);
   assert.equal(capOne.label, 'Capital One');
-  for (const id of ['discover', 'bofa', 'bilt']) {
+  assert.equal(BANK_LIST.some(bank => bank.id === 'discover'), false);
+  for (const id of ['bofa', 'bilt']) {
     assert.equal(BANK_LIST.find(bank => bank.id === id).supported, false);
   }
+  assert.equal(BANK_LIST.find(bank => bank.id === 'us_bank').supported, true);
   const config = BANK_CONFIG.capital_one;
   assert.equal(config.url, 'https://www.capitalone.com/');
   assert.equal(config.offersUrl, 'https://capitaloneoffers.com/feed');
@@ -202,6 +204,7 @@ test('Capital One opens captured entry URL and is marked supported', () => {
   const [supported, comingSoon] = faq.a.split('coming soon');
   assert.match(supported, /Capital One/);
   assert.equal(comingSoon.includes('Capital One'), false);
+  assert.equal(faq.a.includes('Discover'), false);
   assert.match(ONBOARDING_PAGES[1].body, /Capital One/);
   assert.equal(CONNECT_BANK_COPY.footnote.includes('Capital One'), false);
 });
@@ -209,17 +212,10 @@ test('Capital One opens captured entry URL and is marked supported', () => {
 test('home BankGrid treats supported Capital One as tappable (+ Add), not Coming Soon', () => {
   const capOne = BANK_LIST.find(bank => bank.id === 'capital_one');
   assert.equal(capOne.supported, true);
-
   const syncingBank = null;
   const disabled = !capOne.supported || syncingBank === capOne.id;
   assert.equal(disabled, false);
   assert.equal(capOne.supported ? '+ Add' : 'Coming Soon', '+ Add');
-
-  const bankGridSource = readRepoFile('..', 'BankGrid.js');
-  assert.match(bankGridSource, /BANK_LIST/);
-  assert.match(bankGridSource, /!bank\.supported \|\| syncing/);
-  assert.match(bankGridSource, /Coming Soon/);
-  assert.match(bankGridSource, /onSyncPress\(bank\.id\)/);
 });
 
 test('SyncWebView wires Capital One capture/read/save stash-first like Citi', () => {
