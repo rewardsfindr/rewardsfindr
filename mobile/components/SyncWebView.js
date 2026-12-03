@@ -2861,7 +2861,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                 ) : null}
               </View>
             ) : null}
-          </View>          <View style={s.footer}>
+          </View>
+          <View style={s.footer}>
             {autoFailed ? (
               <View style={s.failBanner}>
                 <Text style={s.failTitle}>Could not finish sync</Text>
@@ -2876,7 +2877,10 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                         : 'Auto-sync stopped. Try again, or sync manually from the offers page.')}
                 </Text>
               </View>
-            ) : null}            {renderFooter()}          </View>        </SafeAreaView>
+            ) : null}
+            {renderFooter()}
+          </View>
+        </SafeAreaView>
       </View>
     </Modal>
   );
