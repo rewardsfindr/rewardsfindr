@@ -508,6 +508,19 @@ test('SyncWebView Cap One sync expands View More then reads the merged stash', (
   assert.match(buildCapitalOneDetectCardsJs(), /CAPONE_CARDS/);
 });
 
+test('SyncWebView Cap One Sync Offers arms syncStarted before expand/read inject', () => {
+  const syncSource = readRepoFile('..', 'SyncWebView.js');
+  const capOnePress = syncSource.match(
+    /if \(bank === 'capital_one'\) \{[\s\S]*?buildCapitalOneSyncReadOrReloadJs\(\)[\s\S]*?return;\s*\}/,
+  )?.[0] || '';
+  assert.match(capOnePress, /enterCapturing\(\)/);
+  assert.match(capOnePress, /setSyncing\(true\)/);
+  assert.match(capOnePress, /if \(syncStartedRef\.current\) return/);
+  const enterIdx = capOnePress.indexOf('enterCapturing()');
+  const injectIdx = capOnePress.indexOf('buildCapitalOneSyncReadOrReloadJs()');
+  assert.ok(enterIdx >= 0 && injectIdx > enterIdx, 'enterCapturing must run before SyncReadOrReload inject');
+});
+
 test('maps the redacted fixture into capital_one catalog rows with stable ids', () => {
   const stripped = stripCapitalOneOffers(loadFixture());
   const records = capitalOneRecords({ json: stripped, now: NOW });

@@ -1283,7 +1283,12 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     }
 
     if (bank === 'capital_one') {
+      // expand/read posts CAPONE_OFFERS only after this flag is set — otherwise
+      // the handler drops the payload and Sync Offers looks stuck on the feed.
+      if (syncStartedRef.current) return;
       setCurrentCard('Capital One');
+      enterCapturing();
+      setSyncing(true);
       // Arm the feed hook, then read the stash — or soft-reload once so the
       // page's natural /feed/<token> XHR can be caught (missed after Cloudflare).
       webViewRef.current?.injectJavaScript(buildCapitalOneOfferCaptureJs());
@@ -2475,6 +2480,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       }
 
       if (data.type === 'CAPONE_CAPTURE_UNAVAILABLE' && bank === 'capital_one') {
+        console.log('[CapOne] CAPONE_CAPTURE_UNAVAILABLE syncStarted=', syncStartedRef.current);
         if (!syncStartedRef.current) return;
         syncStartedRef.current = false;
         setSyncStarted(false);
@@ -2500,7 +2506,10 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       }
 
       if (data.type === 'CAPONE_OFFERS' && bank === 'capital_one') {
+        const offerCount = Array.isArray(data.offers?.offers) ? data.offers.offers.length : 0;
+        console.log('[CapOne] CAPONE_OFFERS', offerCount, 'syncStarted=', syncStartedRef.current);
         if (!syncStartedRef.current) return;
+        clearStepTimer();
         await handleCaptureResult({
           payload: data.offers,
           cardLabel: 'Capital One',
