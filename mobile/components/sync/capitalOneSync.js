@@ -592,9 +592,12 @@ export const buildCapitalOneOffersVisibleJs = () => `
     try {
       var href = String((window.location && window.location.href) || '').toLowerCase();
       var text = document.body ? (document.body.innerText || '') : '';
-      // Host match is enough — opaque /feed/<token> paths and query-only feeds vary.
-      var onOffers = href.indexOf('capitaloneoffers.com') !== -1;
-      var markers = /additional offers for you|added to card|capital one offers/i.test(text);
+      // Feed host only — /login and /authenticate are not the offers surface.
+      var onLoginWall = href.indexOf('/login') !== -1 || href.indexOf('/signin') !== -1
+        || href.indexOf('/authenticate') !== -1;
+      var onOffers = href.indexOf('capitaloneoffers.com') !== -1 && !onLoginWall
+        && (href.indexOf('/feed') !== -1 || /additional offers for you|added to card/i.test(text));
+      var markers = !onLoginWall && /additional offers for you|added to card/i.test(text);
       if ((onOffers || markers) && window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({
           type: 'CAPONE_ON_OFFERS',
@@ -690,6 +693,120 @@ export const buildCapitalOneReadJs = () => `
   true;
 `;
 
+// Official Cap One Online sign-in (Sync Bank entry). Not marketing home.
+export const CAPONE_SIGN_IN_URL = 'https://verified.capitalone.com/auth/signin';
+
+// Hide / close the “Capital One Mobile” Google Play smart-app banner.
+// Clicks × / Close only — never VIEW / Play Store.
+export const buildCapitalOneAppPromoDismissJs = () => `
+  (function() {
+    try {
+      if (!document.documentElement) return;
+
+      function ensureCss() {
+        if (document.getElementById('__capOneHideAppPromo')) return;
+        var style = document.createElement('style');
+        style.id = '__capOneHideAppPromo';
+        style.textContent = [
+          '[class*="smartbanner" i]',
+          '[id*="smartbanner" i]',
+          '[class*="app-banner" i]',
+          '[id*="app-banner" i]',
+          '[class*="AppBanner" i]',
+          '[class*="get-app" i]',
+          '[class*="GetApp" i]',
+          '[data-testid*="app-banner" i]',
+          '[data-testid*="smartbanner" i]'
+        ].join(',') + '{display:none!important;visibility:hidden!important;height:0!important;max-height:0!important;overflow:hidden!important;pointer-events:none!important;}';
+        (document.head || document.documentElement).appendChild(style);
+      }
+
+      function labelOf(el) {
+        if (!el) return '';
+        var parts = [];
+        try {
+          if (el.getAttribute) {
+            parts.push(el.getAttribute('aria-label') || '');
+            parts.push(el.getAttribute('title') || '');
+          }
+        } catch (e) {}
+        try { parts.push(el.innerText || el.textContent || ''); } catch (e) {}
+        return String(parts.join(' ')).replace(/\\s+/g, ' ').trim().toLowerCase();
+      }
+
+      function isPromoRoot(el) {
+        if (!el) return false;
+        var text = '';
+        try { text = String(el.innerText || el.textContent || ''); } catch (e) { return false; }
+        if (!/capital\\s*one\\s*mobile/i.test(text)) return false;
+        return /(google\\s*play|in\\s*google\\s*play|\\bfree\\b.*play|\\bview\\b)/i.test(text);
+      }
+
+      function isViewOrStore(el) {
+        var t = labelOf(el);
+        if (/\\bview\\b/.test(t) && /play|store|app/.test(t)) return true;
+        if (/google\\s*play|play\\s*store|download/.test(t)) return true;
+        try {
+          var href = String((el.getAttribute && el.getAttribute('href')) || '');
+          if (/play\\.google\\.com|apps\\.apple\\.com/i.test(href)) return true;
+        } catch (e) {}
+        return false;
+      }
+
+      function isCloseControl(el) {
+        if (!el || isViewOrStore(el)) return false;
+        var t = labelOf(el);
+        if (t === 'x' || t === '×' || t === '✕' || t === 'close' || /\\bclose\\b/.test(t)) return true;
+        try {
+          var aria = String((el.getAttribute && el.getAttribute('aria-label')) || '').toLowerCase();
+          if ((aria === 'close' || aria === 'dismiss' || /\\bclose\\b/.test(aria)) && !/download|view|play/.test(aria)) {
+            return true;
+          }
+        } catch (e) {}
+        return false;
+      }
+
+      function dismissOnce() {
+        ensureCss();
+        var candidates = [];
+        try {
+          candidates = document.querySelectorAll('div, section, aside, header, [role="banner"], [role="dialog"]');
+        } catch (e) { return; }
+        for (var i = 0; i < candidates.length; i++) {
+          var root = candidates[i];
+          if (!isPromoRoot(root)) continue;
+          var controls = [];
+          try {
+            controls = root.querySelectorAll('button, a, [role="button"], [aria-label], [title]');
+          } catch (e) {}
+          for (var c = 0; c < controls.length; c++) {
+            if (isCloseControl(controls[c])) {
+              try { controls[c].click(); } catch (e) {}
+              break;
+            }
+          }
+          try {
+            root.style.setProperty('display', 'none', 'important');
+            root.setAttribute('aria-hidden', 'true');
+          } catch (e) {}
+          try { root.remove(); } catch (e) {}
+        }
+      }
+
+      dismissOnce();
+      if (!window.__capOneAppPromoObserver && typeof MutationObserver === 'function' && document.documentElement) {
+        window.__capOneAppPromoObserver = true;
+        var obs = new MutationObserver(function() { dismissOnce(); });
+        try {
+          obs.observe(document.documentElement, { childList: true, subtree: true });
+        } catch (e) {}
+        setTimeout(function() { try { obs.disconnect(); } catch (e) {} }, 8000);
+      }
+    } catch (e) {}
+  })();
+  true;
+`;
+
 // ── Sync Offers chrome under Cap One iframe loadStart/loadEnd churn ──
 // Cap One offers pages fire many subframe loads. Clearing chrome or requiring
 // pageLoaded on every churn hides Sync Offers. Pure helpers below encode the
@@ -704,6 +821,29 @@ export function isCapitalOneSyncOffersReady({ onOffersPage, pageLoaded }) {
 /** Whether onLoadStart should clear offers chrome / pageLoaded. Cap One: no. */
 export function shouldClearOffersChromeOnLoadStart(bank) {
   return bank !== 'capital_one';
+}
+
+/**
+ * Marketing capitalone.com home or unauthenticated offers /login wall.
+ * Sync should send the WebView to CAPONE_SIGN_IN_URL from here.
+ */
+export function shouldRedirectCapitalOneToSignIn(url) {
+  const lower = String(url || '').toLowerCase();
+  if (!lower) return false;
+  if (lower.includes('verified.capitalone.com')) return false;
+  if (lower.includes('myaccounts.capitalone.com')) return false;
+  // Offers login wall (not the feed) — force Online banking Sign In.
+  if (lower.includes('capitaloneoffers.com/login') || lower.includes('capitaloneoffers.com/signin')) {
+    return true;
+  }
+  if (lower.includes('capitaloneoffers.com')) return false;
+  if (lower.includes('/sign-in') || lower.includes('/signin') || lower.includes('/login') || lower.includes('/auth')) {
+    return false;
+  }
+  return (
+    lower.includes('www.capitalone.com')
+    || /https?:\/\/capitalone\.com\/?([?#]|$)/i.test(lower)
+  );
 }
 
 /**

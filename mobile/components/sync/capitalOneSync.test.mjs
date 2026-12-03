@@ -16,9 +16,12 @@ import {
   buildCapitalOneExpandThenReadJs,
   buildCapitalOneDetectCardsJs,
   buildCapitalOneSyncReadOrReloadJs,
+  buildCapitalOneAppPromoDismissJs,
+  CAPONE_SIGN_IN_URL,
   capitalOneChromeFromLoadEndUrl,
   isCapitalOneSyncOffersReady,
   shouldClearOffersChromeOnLoadStart,
+  shouldRedirectCapitalOneToSignIn,
   shouldRedirectCapitalOneToOffers,
   stripCapitalOneOffers,
 } from './capitalOneSync.js';
@@ -192,9 +195,12 @@ test('Capital One opens captured entry URL and is marked supported', () => {
   }
   assert.equal(BANK_LIST.find(bank => bank.id === 'us_bank').supported, true);
   const config = BANK_CONFIG.capital_one;
-  assert.equal(config.url, 'https://www.capitalone.com/');
+  assert.equal(config.url, CAPONE_SIGN_IN_URL);
+  assert.equal(config.loginUrl, CAPONE_SIGN_IN_URL);
+  assert.equal(config.url, 'https://verified.capitalone.com/auth/signin');
   assert.equal(config.offersUrl, 'https://capitaloneoffers.com/feed');
   assert.equal(config.url.includes('card-benefits/offers'), false);
+  assert.equal(config.url.includes('www.capitalone.com'), false);
   assert.ok(config.loginPaths.length > 0);
   assert.equal(
     config.offersPaths.some(path => config.offersUrl.toLowerCase().includes(path.toLowerCase())),
@@ -236,7 +242,10 @@ test('SyncWebView wires Capital One capture/read/save stash-first like Citi', ()
   assert.equal(typeof buildCapitalOneOffersVisibleJs(), 'string');
   assert.match(buildCapitalOneOffersVisibleJs(), /CAPONE_ON_OFFERS/);
   assert.match(buildCapitalOneOffersVisibleJs(), /capitaloneoffers\.com/);
-  assert.equal(BANK_CONFIG.capital_one.url, 'https://www.capitalone.com/');
+  assert.equal(BANK_CONFIG.capital_one.url, CAPONE_SIGN_IN_URL);
+  assert.match(syncSource, /buildCapitalOneAppPromoDismissJs/);
+  assert.match(syncSource, /goToCapOneSignIn/);
+  assert.match(syncSource, /shouldRedirectCapitalOneToSignIn/);
 
   const captureJs = buildCapitalOneOfferCaptureJs();
   // No activate/enroll API hooks or Activate clicks — isActivated field is fine.
@@ -278,9 +287,11 @@ test('Cap One loadEnd ignores unknown iframe URLs and does not clear Sync Offers
     capitalOneChromeFromLoadEndUrl('https://capitaloneoffers.com/feed/opaque-token', paths),
     { onOffersPage: true, onLoginPage: false }
   );
+  // Host root / login wall are not the feed — loginPaths cover /login.
+  assert.equal(capitalOneChromeFromLoadEndUrl('https://capitaloneoffers.com/', paths), null);
   assert.deepEqual(
-    capitalOneChromeFromLoadEndUrl('https://capitaloneoffers.com/', paths),
-    { onOffersPage: true, onLoginPage: false }
+    capitalOneChromeFromLoadEndUrl('https://capitaloneoffers.com/login', paths),
+    { onOffersPage: false, onLoginPage: true }
   );
   assert.deepEqual(
     capitalOneChromeFromLoadEndUrl('https://verified.capitalone.com/auth', paths),
@@ -314,6 +325,86 @@ test('Cap One post-auth myaccounts welcome redirects to offers feed', () => {
   const syncSource = readRepoFile('..', 'SyncWebView.js');
   assert.match(syncSource, /shouldRedirectCapitalOneToOffers/);
   assert.match(syncSource, /shouldRedirectCapitalOneToOffers\(url\)[\s\S]{0,80}goToOffers\(\)/);
+});
+
+test('Cap One Sync entry is Sign In URL and marketing home redirects to Sign In', () => {
+  assert.equal(CAPONE_SIGN_IN_URL, 'https://verified.capitalone.com/auth/signin');
+  assert.equal(BANK_CONFIG.capital_one.url, CAPONE_SIGN_IN_URL);
+  assert.equal(shouldRedirectCapitalOneToSignIn('https://www.capitalone.com/'), true);
+  assert.equal(shouldRedirectCapitalOneToSignIn('https://capitalone.com/'), true);
+  assert.equal(shouldRedirectCapitalOneToSignIn('https://capitaloneoffers.com/login'), true);
+  assert.equal(shouldRedirectCapitalOneToSignIn(CAPONE_SIGN_IN_URL), false);
+  assert.equal(shouldRedirectCapitalOneToSignIn('https://capitaloneoffers.com/feed'), false);
+  assert.equal(shouldRedirectCapitalOneToSignIn('https://myaccounts.capitalone.com/welcome'), false);
+  assert.equal(
+    BANK_CONFIG.capital_one.offersPaths.some((p) => p.includes('/feed')),
+    true,
+  );
+  assert.equal(
+    BANK_CONFIG.capital_one.offersPaths.some((p) => p === 'capitaloneoffers.com'),
+    false,
+  );
+  const syncSource = readRepoFile('..', 'SyncWebView.js');
+  assert.match(syncSource, /shouldRedirectCapitalOneToSignIn\(url\)[\s\S]{0,80}goToCapOneSignIn\(\)/);
+});
+
+test('Cap One app promo dismiss hides Play banner and never taps VIEW/Download', () => {
+  const dismissJs = buildCapitalOneAppPromoDismissJs();
+  assert.match(dismissJs, /capital\\s\*one\\s\*mobile/i);
+  assert.match(dismissJs, /google\\s\*play/i);
+  assert.match(dismissJs, /__capOneHideAppPromo/);
+  assert.match(dismissJs, /\.click\(\)/);
+  assert.match(dismissJs, /isViewOrStore|play\\.google\\.com/);
+  // Must not navigate to the Play Store as the primary action.
+  assert.doesNotMatch(dismissJs, /location\.(href|assign|replace)\s*=\s*['"]https:\/\/play\.google/);
+
+  const messages = [];
+  const removed = [];
+  const closeBtn = {
+    getAttribute(name) { return name === 'aria-label' ? 'Close' : ''; },
+    innerText: '×',
+    textContent: '×',
+    click() { this.clicked = true; },
+  };
+  const viewBtn = {
+    getAttribute(name) { return name === 'href' ? 'https://play.google.com/store/apps/details?id=com.konylabs.capitalone' : ''; },
+    innerText: 'VIEW',
+    textContent: 'VIEW',
+    click() { this.clicked = true; },
+  };
+  const promo = {
+    innerText: 'Capital One Mobile\nCapital One Service LLC\nFREE - In Google Play\nVIEW',
+    textContent: 'Capital One Mobile\nCapital One Service LLC\nFREE - In Google Play\nVIEW',
+    style: { setProperty() { this.hidden = true; } },
+    setAttribute() {},
+    querySelectorAll() { return [closeBtn, viewBtn]; },
+    remove() { removed.push(this); },
+  };
+  const headKids = [];
+  const document = {
+    documentElement: { appendChild() {} },
+    head: {
+      appendChild(node) { headKids.push(node); },
+    },
+    getElementById() { return null; },
+    createElement(tag) {
+      return { tagName: tag, id: '', textContent: '', style: {} };
+    },
+    querySelectorAll(sel) {
+      if (String(sel).includes('div')) return [promo];
+      return [];
+    },
+    body: promo,
+  };
+  new Function('window', 'document', 'MutationObserver', dismissJs)(
+    { ReactNativeWebView: { postMessage(raw) { messages.push(raw); } } },
+    document,
+    function MutationObserver() { this.observe = function() {}; this.disconnect = function() {}; },
+  );
+  assert.equal(closeBtn.clicked, true);
+  assert.equal(viewBtn.clicked, undefined);
+  assert.equal(removed.length, 1);
+  assert.equal(headKids.some((n) => n.id === '__capOneHideAppPromo'), true);
 });
 
 test('stripCapitalOneOffers builds stable bankOfferIds and skips PromotedAffiliate', () => {

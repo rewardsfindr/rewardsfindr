@@ -87,14 +87,16 @@ us_bank: {
     loginPaths: ['/auth/login', 'www.usbank.com'],
   },
   capital_one: {
-    // Marketing entry — signed-in session lands on capitaloneoffers.com/feed.
-    // Do not use the stale capitalone.com/card-benefits/offers path.
-    url: 'https://www.capitalone.com/',
+    // Always open Sign In — never marketing home (avoids Play app banner).
+    // Post-auth: myaccounts → offers feed; do not use stale card-benefits/offers.
+    url: 'https://verified.capitalone.com/auth/signin',
+    loginUrl: 'https://verified.capitalone.com/auth/signin',
     offersUrl: 'https://capitaloneoffers.com/feed',
     label: 'Capital One Offers',
     color: '#d03027',
-    offersPaths: ['capitaloneoffers.com/feed', 'capitaloneoffers.com'],
+    // Feed only — do not treat /login or /authenticate as the offers surface.
+    offersPaths: ['capitaloneoffers.com/feed'],
     // myaccounts is post-auth account hub (not sign-in) — redirect to offers from there.
-    loginPaths: ['/sign-in', '/signin', '/login', '/auth', 'verified.capitalone.com'],
+    loginPaths: ['/sign-in', '/signin', '/login', '/auth', 'verified.capitalone.com', 'capitaloneoffers.com/login'],
   },
 };

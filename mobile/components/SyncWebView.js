@@ -102,9 +102,12 @@ import {
   buildCapitalOneDetectCardsJs,
   buildCapitalOneExpandThenReadJs,
   buildCapitalOneSyncReadOrReloadJs,
+  buildCapitalOneAppPromoDismissJs,
+  CAPONE_SIGN_IN_URL,
   capitalOneChromeFromLoadEndUrl,
   isCapitalOneSyncOffersReady,
   shouldClearOffersChromeOnLoadStart,
+  shouldRedirectCapitalOneToSignIn,
   shouldRedirectCapitalOneToOffers,
 } from './sync/capitalOneSync.js';
 import { parseCardLabel }                                 from './sync/cardLabel.js';
@@ -928,10 +931,12 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
 
     if (bank === 'capital_one') {
       webViewRef.current?.injectJavaScript(buildCapitalOneOfferCaptureJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneAppPromoDismissJs());
       webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
       webViewRef.current?.injectJavaScript(buildCapitalOneDetectCardsJs());
       // Feed chrome can paint after first loadEnd — nudge visibility once more.
       setTimeout(() => {
+        webViewRef.current?.injectJavaScript(buildCapitalOneAppPromoDismissJs());
         webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
         webViewRef.current?.injectJavaScript(buildCapitalOneDetectCardsJs());
       }, 800);
@@ -942,6 +947,10 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
           if (!syncStartedRef.current) return;
           webViewRef.current?.injectJavaScript(buildCapitalOneExpandThenReadJs());
         }, 1200);
+      }
+      // Never stay on marketing home (Play app banner). Force Sign In entry.
+      if (shouldRedirectCapitalOneToSignIn(url)) {
+        goToCapOneSignIn();
       }
       // Signed-in session often lands on myaccounts welcome (blank in WebView).
       // Send it to the offers feed so Sync Offers can appear.
@@ -996,6 +1005,14 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     const target = config.offersUrl || config.url;
     if (!target) return;
     offersRedirectRef.current = true;
+    webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
+  };
+
+  const goToCapOneSignIn = () => {
+    if (bank !== 'capital_one') return;
+    if (syncStartedRef.current) return;
+    const target = config.loginUrl || CAPONE_SIGN_IN_URL || config.url;
+    if (!target) return;
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
@@ -2773,7 +2790,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                     ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
                   : bank === 'citi' ? buildCitiOfferCaptureJs()
                   : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
-                  : bank === 'capital_one' ? buildCapitalOneOfferCaptureJs()
+                  : bank === 'capital_one'
+                    ? `${buildCapitalOneOfferCaptureJs()}\n${buildCapitalOneAppPromoDismissJs()}`
                   : '',
                 ].filter(Boolean).join('\n')
               }
