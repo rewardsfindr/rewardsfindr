@@ -7,6 +7,7 @@ import {
   chaseRecords,
   citiRecords,
   filterOffers,
+  refuseShorterUsBankPartial,
   replaceCardOffers,
   usBankRecords,
   wellsFargoRecords,
@@ -871,4 +872,74 @@ test('an unrecognized or empty US Bank body is refused before storage is written
     (err) => err.code === 'SNAPSHOT_REFUSED' && /no offer id/.test(err.message)
   );
   assert.equal(storage.value, before);
+});
+
+test('a shorter US Bank page does not replace a longer saved card', () => {
+  // Mirrors saveCardSnapshot: refuse must run before build+replace. Skipping
+  // refuseShorterUsBankPartial here would write the short page and fail below.
+  const storage = {
+    value: JSON.stringify([
+      { id: 'c', bank: 'chase', cardName: 'Freedom', phase: '', merchantName: 'Nike' },
+      { id: 'u1', bank: 'us_bank', cardName: 'US Bank', phase: '', merchantName: 'Alpha' },
+      { id: 'u2', bank: 'us_bank', cardName: 'US Bank', phase: '', merchantName: 'Bravo' },
+      { id: 'u3', bank: 'us_bank', cardName: 'US Bank', phase: '', merchantName: 'Charlie' },
+    ]),
+  };
+  const partial = {
+    bank: 'us_bank',
+    cardName: 'US Bank',
+    phase: '',
+    json: {
+      offerCount: 75,
+      ads: [{
+        offerId: 'PARTIAL0001',
+        merchantName: 'Chevron',
+        activationState: 'SERVED',
+        endDate: '2027-01-01T04:59:59Z',
+        headline: '2% cash back',
+        rewardType: 'PERCENT_AMOUNT_PURCHASE',
+        rewardAmount: 2,
+      }],
+    },
+  };
+  function persist(input) {
+    const existing = JSON.parse(storage.value);
+    refuseShorterUsBankPartial(existing, input);
+    const records = buildSnapshotRecords(input);
+    const next = replaceCardOffers(existing, {
+      bank: input.bank,
+      cardName: input.cardName,
+      phase: input.phase,
+      records,
+    });
+    storage.value = JSON.stringify(next);
+  }
+
+  const before = storage.value;
+  assert.throws(
+    () => persist(partial),
+    (err) => err.code === 'SNAPSHOT_REFUSED' && /partial offer list/.test(err.message)
+  );
+  assert.equal(storage.value, before);
+
+  // Empty phone, complete list (ads === offerCount), and equal-length still allow.
+  storage.value = JSON.stringify([
+    { id: 'c', bank: 'chase', cardName: 'Freedom', phase: '', merchantName: 'Nike' },
+  ]);
+  persist(partial);
+  assert.equal(JSON.parse(storage.value).filter(o => o.bank === 'us_bank').length, 1);
+
+  storage.value = before;
+  persist({
+    ...partial,
+    json: { ...partial.json, offerCount: partial.json.ads.length },
+  });
+  assert.equal(JSON.parse(storage.value).filter(o => o.bank === 'us_bank').length, 1);
+
+  storage.value = JSON.stringify([
+    { id: 'c', bank: 'chase', cardName: 'Freedom', phase: '', merchantName: 'Nike' },
+    { id: 'u', bank: 'us_bank', cardName: 'US Bank', phase: '', merchantName: 'Only' },
+  ]);
+  persist(partial);
+  assert.equal(JSON.parse(storage.value).filter(o => o.bank === 'us_bank').length, 1);
 });
