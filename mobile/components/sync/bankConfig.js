@@ -86,4 +86,25 @@ export const BANK_CONFIG = {
     offersPaths: ['cashback-deals', 'dominjection/cashback-deals'],
     loginPaths: ['/auth/login', 'www.usbank.com'],
   },
+  bofa: {
+    // Confirmed entry — Bank of America home / sign-in. Deals open on
+    // deals.merchant-rewards.com (often via new tab); SyncWebView containment
+    // keeps that host in-sheet. Capture runs on the deals host only.
+    url: 'https://www.bankofamerica.com/',
+    offersUrl: 'https://deals.merchant-rewards.com/hub/welcome-basket/',
+    label: 'Bank of America Offers',
+    color: '#e31837',
+    offersPaths: [
+      'deals.merchant-rewards.com',
+      'merchant-rewards.com',
+      'welcome-basket',
+    ],
+    loginPaths: [
+      '/login',
+      '/sign-in',
+      '/signin',
+      'secure.bankofamerica.com',
+      'auth.bankofamerica.com',
+    ],
+  },
 };

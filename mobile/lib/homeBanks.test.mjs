@@ -24,7 +24,7 @@ test('empty syncedBanks → no home bank tiles; Sync Bank still available', () =
   );
 });
 
-test('picker lists supported banks only (no Cap One / BofA / Bilt)', () => {
+test('picker lists supported banks only (no Cap One / Bilt)', () => {
   const ids = pickerBanks({}).map((b) => b.id);
   for (const id of UNSUPPORTED_IDS) {
     assert.equal(ids.includes(id), false, `${id} must not appear in picker`);
@@ -34,6 +34,9 @@ test('picker lists supported banks only (no Cap One / BofA / Bilt)', () => {
   assert.ok(ids.includes('citi'));
   assert.ok(ids.includes('us_bank'));
   assert.ok(ids.includes('wells_fargo'));
+  assert.ok(ids.includes('bofa'));
+  assert.equal(ids.includes('capital_one'), false);
+  assert.equal(ids.includes('bilt'), false);
 });
 
 test('successful sync meta adds a home tile and hides bank from picker', () => {

@@ -118,7 +118,7 @@ export function partialAbortCopy({ syncedCount = 0, totalCards = 0 } = {}) {
  */
 export function shouldShowSyncCover({ bank, syncMode } = {}) {
   return (
-    (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'amex' || bank === 'us_bank')
+    (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'amex' || bank === 'us_bank' || bank === 'bofa')
     && syncMode === SYNC_MODES.CAPTURING
   );
 }
@@ -200,6 +200,32 @@ export function shouldAutoStartUsBank({
   if (onLoginPage) return false;
   if (!onOffersPage) return false;
   if (signedIn !== true) return false;
+
+  if (syncMode === SYNC_MODES.NEEDS_INPUT) return true;
+  if (syncMode === SYNC_MODES.AUTH) return !autoStartConsumed;
+  return false;
+}
+
+/**
+ * Bank of America auto-start / resume gate. Requires the merchant-rewards
+ * deals surface (onOffersPage / BOFA_ON_OFFERS) — never bankofamerica.com alone.
+ * First start: syncMode === auth and !autoStartConsumed.
+ * Resume: syncMode === needsInput (consumed flag ignored).
+ */
+export function shouldAutoStartBofa({
+  bank,
+  syncMode,
+  onOffersPage,
+  onLoginPage,
+  syncStarted,
+  autoStartConsumed,
+  visible = true,
+} = {}) {
+  if (!visible) return false;
+  if (bank !== 'bofa') return false;
+  if (syncStarted) return false;
+  if (onLoginPage) return false;
+  if (!onOffersPage) return false;
 
   if (syncMode === SYNC_MODES.NEEDS_INPUT) return true;
   if (syncMode === SYNC_MODES.AUTH) return !autoStartConsumed;

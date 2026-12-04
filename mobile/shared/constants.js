@@ -160,7 +160,7 @@ export const BANK_LIST = [
   { id: 'citi',        label: 'Citi',            supported: true  },
   { id: 'us_bank',     label: 'US Bank',         supported: true  },
   { id: 'wells_fargo', label: 'Wells Fargo',     supported: true  },
-  { id: 'bofa',        label: 'Bank of America', supported: false },
+  { id: 'bofa',        label: 'Bank of America', supported: true  },
   { id: 'bilt',        label: 'Bilt',            supported: false },
 ];
 
@@ -171,7 +171,7 @@ export const FAQ_ITEMS = [
   },
   {
     q: 'Which banks are supported?',
-    a: 'Currently Chase, American Express, Wells Fargo, Citi, and US Bank. Capital One, Bank of America, and Bilt are coming soon.',
+    a: 'Currently Chase, American Express, Wells Fargo, Citi, US Bank, and Bank of America. Capital One and Bilt are coming soon.',
   },
   {
     q: 'Is my data secure?',

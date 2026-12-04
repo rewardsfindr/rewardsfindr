@@ -474,13 +474,116 @@ export function usBankRecords({ json, now = new Date() }) {
   return records;
 }
 
+const BOFA_CARD_NAME = 'Bank of America';
+
+function bofaOffersReady(json) {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return false;
+  return Array.isArray(json.offers);
+}
+
+function mapBofaReward(offer) {
+  const type = String(offer?.rewardType ?? '').trim().toUpperCase();
+  const rate = typeof offer?.rewardRate === 'number' ? offer.rewardRate : NaN;
+  const value = typeof offer?.rewardValue === 'number' ? offer.rewardValue : NaN;
+  const rewardText = String(offer?.rewardText ?? '').trim();
+  const headline = String(offer?.headline ?? '').trim();
+  const offerDescription = headline || rewardText;
+  if (type === 'FIXED' || type === 'FIXED_AMOUNT' || (Number.isFinite(value) && value > 0 && !(Number.isFinite(rate) && rate > 0))) {
+    const amount = Number.isFinite(value) && value > 0
+      ? value
+      : (rewardText.match(/\$\s*(\d+(?:\.\d+)?)/)?.[1]
+        ? parseFloat(rewardText.match(/\$\s*(\d+(?:\.\d+)?)/)[1])
+        : NaN);
+    return {
+      hasReward: Number.isFinite(amount) || offerDescription !== '',
+      cashbackAmount: Number.isFinite(amount) ? amount : 0,
+      cashbackType: 'fixed',
+      offerDescription,
+      minimumSpend: typeof offer?.minimumSpend === 'number' && Number.isFinite(offer.minimumSpend)
+        ? offer.minimumSpend
+        : 0,
+    };
+  }
+  const percent = Number.isFinite(rate) && rate > 0
+    ? rate
+    : (rewardText.match(/(\d+(?:\.\d+)?)\s*%/)?.[1]
+      ? parseFloat(rewardText.match(/(\d+(?:\.\d+)?)\s*%/)[1])
+      : NaN);
+  return {
+    hasReward: Number.isFinite(percent) || offerDescription !== '',
+    cashbackAmount: Number.isFinite(percent) ? percent : 0,
+    cashbackType: 'percent',
+    offerDescription,
+    minimumSpend: typeof offer?.minimumSpend === 'number' && Number.isFinite(offer.minimumSpend)
+      ? offer.minimumSpend
+      : 0,
+  };
+}
+
+export function bofaRecords({ json, now = new Date() }) {
+  if (!bofaOffersReady(json)) {
+    refuseSnapshot('Bank of America offers were not recognized. Nothing was changed.');
+  }
+
+  const seen = new Set();
+  const records = [];
+  let considered = 0;
+  let sawOfferId = false;
+
+  for (const item of json.offers) {
+    considered += 1;
+    const bankOfferId = String(item?.bankOfferId ?? item?.id ?? '').trim();
+    if (bankOfferId) sawOfferId = true;
+    const merchantName = String(item?.merchantName ?? item?.merchant_name ?? '').trim();
+    if (!bankOfferId || !merchantName || seen.has(bankOfferId)) continue;
+    seen.add(bankOfferId);
+    const reward = mapBofaReward(item);
+    if (!reward.hasReward) continue;
+    const expiry = mapWellsExpiry(item?.expiryText ?? item?.expiration_date);
+    const offerToken = bankOfferId.replace(/[/\s]/g, '');
+    records.push({
+      id: `bofa_${slug(BOFA_CARD_NAME)}_${offerToken}`.slice(0, 700),
+      bankOfferId,
+      userId: null,
+      merchantName,
+      merchantNameLower: merchantName.toLowerCase().trim(),
+      offerDescription: reward.offerDescription,
+      cashbackAmount: reward.cashbackAmount,
+      cashbackType: reward.cashbackType,
+      minimumSpend: reward.minimumSpend,
+      category: 'other',
+      expiryDate: expiry.expiryDate,
+      expiryPrecision: expiry.expiryPrecision,
+      expiresAt: expiry.expiresAt,
+      isActivated: item?.isActivated === true || item?.is_activated === true,
+      offerDeepLink: null,
+      bank: 'bofa',
+      cardName: BOFA_CARD_NAME,
+      cardLast4: null,
+      phase: '',
+      syncedAt: now.toISOString(),
+    });
+  }
+
+  if (records.length === 0) {
+    if (considered === 0) {
+      refuseSnapshot('Bank of America offers were empty. Nothing was changed.');
+    }
+    refuseSnapshot(sawOfferId
+      ? 'Bank of America offers were incomplete. Nothing was changed.'
+      : 'Bank of America offers had no offer id. Nothing was changed.');
+  }
+  return records;
+}
+
 export function buildSnapshotRecords(input) {
   if (input.bank === 'chase') return chaseRecords(input);
   if (input.bank === 'amex') return amexRecords(input);
   if (input.bank === 'wells_fargo') return wellsFargoRecords(input);
   if (input.bank === 'citi') return citiRecords(input);
   if (input.bank === 'us_bank') return usBankRecords(input);
-  throw new Error('bank must be chase, amex, wells_fargo, citi, or us_bank');
+  if (input.bank === 'bofa') return bofaRecords(input);
+  throw new Error('bank must be chase, amex, wells_fargo, citi, us_bank, or bofa');
 }
 
 /**
@@ -502,6 +605,24 @@ export function refuseShorterUsBankPartial(existing, input) {
   ).length;
   if (saved > ads) {
     refuseSnapshot('US Bank returned a partial offer list. Nothing was changed.');
+  }
+}
+
+/**
+ * A short Bank of America deals page must not shrink a longer saved card.
+ * Empty lists are already refused in bofaRecords; this covers partial stashes.
+ */
+export function refuseShorterBofaPartial(existing, input) {
+  if (!input || input.bank !== 'bofa') return;
+  const offers = Array.isArray(input.json?.offers) ? input.json.offers.length : 0;
+  const phaseKey = input.phase || '';
+  const saved = (existing || []).filter(offer =>
+    offer.bank === 'bofa'
+    && offer.cardName === input.cardName
+    && (offer.phase || '') === phaseKey
+  ).length;
+  if (saved > offers) {
+    refuseSnapshot('Bank of America returned a partial offer list. Nothing was changed.');
   }
 }
 
