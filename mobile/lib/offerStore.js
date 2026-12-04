@@ -1,46 +1,13 @@
 // Persists one user's offer snapshot on the phone.
 // Keyed by Firebase uid so a second account on the same device stays separate.
+// Large catalogs are chunked (see offerStoreLogic) so Android CursorWindow
+// can still read Cap One / Bank of America sized snapshots.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import {
-  buildSnapshotRecords,
-  filterOffers,
-  refuseShorterBofaPartial,
-  refuseShorterUsBankPartial,
-  replaceCardOffers,
-} from './catalog/deviceCatalog.js';
+import { createOfferStore } from './offerStoreLogic.js';
 
-const storageKey = (uid) => `rewardsfindr_offers_v1_${uid}`;
+const store = createOfferStore(AsyncStorage);
 
-export async function loadOffers(uid) {
-  if (!uid) return [];
-  const raw = await AsyncStorage.getItem(storageKey(uid));
-  if (!raw) return [];
-  try {
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export async function saveCardSnapshot(uid, input) {
-  if (!uid) throw new Error('You must be signed in to sync offers.');
-  const existing = await loadOffers(uid);
-  refuseShorterUsBankPartial(existing, input);
-  refuseShorterBofaPartial(existing, input);
-  const records = buildSnapshotRecords(input);
-  const next = replaceCardOffers(existing, {
-    bank: input.bank,
-    cardName: input.cardName,
-    phase: input.phase,
-    records,
-  });
-  await AsyncStorage.setItem(storageKey(uid), JSON.stringify(next));
-  return { synced: records.length };
-}
-
-export async function searchStoredOffers(uid, query) {
-  const offers = await loadOffers(uid);
-  return filterOffers(offers, query);
-}
+export const loadOffers = store.loadOffers;
+export const saveCardSnapshot = store.saveCardSnapshot;
+export const searchStoredOffers = store.searchStoredOffers;
