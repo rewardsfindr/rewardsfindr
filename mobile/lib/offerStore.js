@@ -5,6 +5,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   buildSnapshotRecords,
   filterOffers,
+  refuseShorterBofaPartial,
   refuseShorterUsBankPartial,
   replaceCardOffers,
 } from './catalog/deviceCatalog.js';
@@ -27,6 +28,7 @@ export async function saveCardSnapshot(uid, input) {
   if (!uid) throw new Error('You must be signed in to sync offers.');
   const existing = await loadOffers(uid);
   refuseShorterUsBankPartial(existing, input);
+  refuseShorterBofaPartial(existing, input);
   const records = buildSnapshotRecords(input);
   const next = replaceCardOffers(existing, {
     bank: input.bank,

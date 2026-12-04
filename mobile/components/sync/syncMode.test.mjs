@@ -181,7 +181,7 @@ test('partial abort retains synced cards and is not full', () => {
   assert.match(partialAbortCopy({ syncedCount: 1, totalCards: 4 }), /Saved 1 of 4/);
 });
 
-test('capture cover is Chase + Wells + Citi + Amex + US Bank', () => {
+test('capture cover is Chase + Wells + Citi + Amex + US Bank + BoA', () => {
   assert.equal(
     shouldShowSyncCover({ bank: 'chase', syncMode: SYNC_MODES.CAPTURING }),
     true,
@@ -203,6 +203,10 @@ test('capture cover is Chase + Wells + Citi + Amex + US Bank', () => {
     true,
   );
   assert.equal(
+    shouldShowSyncCover({ bank: 'bofa', syncMode: SYNC_MODES.CAPTURING }),
+    true,
+  );
+  assert.equal(
     shouldShowSyncCover({ bank: 'chase', syncMode: SYNC_MODES.AUTH }),
     false,
   );
@@ -220,6 +224,10 @@ test('capture cover is Chase + Wells + Citi + Amex + US Bank', () => {
   );
   assert.equal(
     shouldShowSyncCover({ bank: 'us_bank', syncMode: SYNC_MODES.AUTH }),
+    false,
+  );
+  assert.equal(
+    shouldShowSyncCover({ bank: 'bofa', syncMode: SYNC_MODES.AUTH }),
     false,
   );
 });
