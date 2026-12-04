@@ -13,7 +13,7 @@
 //   4. Bounce/arm blank; CAPTURE_JSON required before advancing
 //   5. All cards done → onSuccess + onClose
 //
-// Chase, Amex, Wells Fargo, Citi, and US Bank each save a structured snapshot on the phone.
+// Chase, Amex, Wells Fargo, Citi, US Bank, and Capital One each save a structured snapshot on the phone.
 //
 // Key timing note for Amex:
 //   Amex fires ReadOffersHubPresentation (REPLACE) BEFORE CARD_SWITCHED
@@ -73,7 +73,8 @@ import {
   buildWellsCaptureWhenReadyJs,
   WELLS_CAPTURE_READY_TIMEOUT_MS,
   WELLS_CAPTURE_POLL_MS,
-} from './sync/wellsFargoSync.js';import {
+} from './sync/wellsFargoSync.js';
+import {
   buildCitiOfferCaptureJs,
   buildCitiOffersVisibleJs,
   buildCitiForceLoginJs,
@@ -94,6 +95,21 @@ import {
   US_BANK_CAPTURE_STABLE_MS,
   US_BANK_LOGIN_URL,
 } from './sync/usBankSync.js';
+import {
+  buildCapitalOneOfferCaptureJs,
+  buildCapitalOneOffersVisibleJs,
+  buildCapitalOneReadJs,
+  buildCapitalOneDetectCardsJs,
+  buildCapitalOneExpandThenReadJs,
+  buildCapitalOneSyncReadOrReloadJs,
+  buildCapitalOneAppPromoDismissJs,
+  CAPONE_SIGN_IN_URL,
+  capitalOneChromeFromLoadEndUrl,
+  isCapitalOneSyncOffersReady,
+  shouldClearOffersChromeOnLoadStart,
+  shouldRedirectCapitalOneToSignIn,
+  shouldRedirectCapitalOneToOffers,
+} from './sync/capitalOneSync.js';
 import { parseCardLabel }                                 from './sync/cardLabel.js';
 import {
   SYNC_MODES,
@@ -122,6 +138,11 @@ import {
   amexCoverStatusLine,
   urlMatchesAnyPath,
 } from './sync/syncMode.js';
+import {
+  buildOpenWindowRedirectJs,
+  shouldAllowSyncWebViewNavigation,
+  buildContainOpenWindowsJs,
+} from './sync/syncWebViewNavigation.js';
 import BankLogoIcon from './BankLogoIcon.js';
 
 function citiCardLabelFromOffers(payload) {
@@ -834,7 +855,24 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       setOnOffersPage(onOffers);
       setOnLoginPage(onLogin && !onOffers);
     }
+    // Cap One SPA / soft navigations: re-signal offers chrome so Sync Offers stays available.
+    if (bank === 'capital_one' && onOffers) {
+      webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
+    }
   };
+
+  // Cap One (and similar) often open offers via window.open / target=_blank.
+  // Android WebView defaults to multiple windows; without this handler the
+  // new URL leaves the sheet and opens the phone browser.
+  const handleOpenWindow = (event) => {
+    const targetUrl = event?.nativeEvent?.targetUrl;
+    const js = buildOpenWindowRedirectJs(targetUrl);
+    if (!js || !webViewRef.current) return;
+    webViewRef.current.injectJavaScript(js);
+  };
+
+  const handleShouldStartLoadWithRequest = (request) =>
+    shouldAllowSyncWebViewNavigation(request?.url);
 
   const handleLoadEnd = (syntheticEvent) => {
     const url = (syntheticEvent?.nativeEvent?.url || currentUrl).toLowerCase();
@@ -891,6 +929,48 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       return;
     }
 
+    if (bank === 'capital_one') {
+      webViewRef.current?.injectJavaScript(buildCapitalOneOfferCaptureJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneAppPromoDismissJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneDetectCardsJs());
+      // Feed chrome can paint after first loadEnd — nudge visibility once more.
+      setTimeout(() => {
+        webViewRef.current?.injectJavaScript(buildCapitalOneAppPromoDismissJs());
+        webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
+        webViewRef.current?.injectJavaScript(buildCapitalOneDetectCardsJs());
+      }, 800);
+      // After Sync's soft-reload, wait for the first feed XHR, then click
+      // "View More Offers" (merging each page) and read the stash.
+      if (syncStartedRef.current) {
+        setTimeout(() => {
+          if (!syncStartedRef.current) return;
+          webViewRef.current?.injectJavaScript(buildCapitalOneExpandThenReadJs());
+        }, 1200);
+      }
+      // Never stay on marketing home (Play app banner). Force Sign In entry.
+      if (shouldRedirectCapitalOneToSignIn(url)) {
+        goToCapOneSignIn();
+      }
+      // Signed-in session often lands on myaccounts welcome (blank in WebView).
+      // Send it to the offers feed so Sync Offers can appear.
+      if (shouldRedirectCapitalOneToOffers(url)) {
+        goToOffers();
+      }
+      // Only promote/clear from top-level Cap One URLs. Ignore iframe loadEnds
+      // (ads/analytics) so they cannot hide Sync Offers.
+      const chrome = capitalOneChromeFromLoadEndUrl(url, {
+        loginPaths: config.loginPaths,
+        offersPaths: config.offersPaths,
+      });
+      if (chrome) {
+        setOnOffersPage(chrome.onOffersPage);
+        setOnLoginPage(chrome.onLoginPage);
+      }
+      return;
+    }
+
+
     if (bank === 'amex') {
       const { onOffersPage: onOffers, onLogin } = amexHandleLoadEnd({
         url,
@@ -925,6 +1005,14 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     const target = config.offersUrl || config.url;
     if (!target) return;
     offersRedirectRef.current = true;
+    webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
+  };
+
+  const goToCapOneSignIn = () => {
+    if (bank !== 'capital_one') return;
+    if (syncStartedRef.current) return;
+    const target = config.loginUrl || CAPONE_SIGN_IN_URL || config.url;
+    if (!target) return;
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
@@ -1214,6 +1302,20 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         return;
       }
       startAmexCapture();
+      return;
+    }
+
+    if (bank === 'capital_one') {
+      // expand/read posts CAPONE_OFFERS only after this flag is set — otherwise
+      // the handler drops the payload and Sync Offers looks stuck on the feed.
+      if (syncStartedRef.current) return;
+      setCurrentCard('Capital One');
+      enterCapturing();
+      setSyncing(true);
+      // Arm the feed hook, then read the stash — or soft-reload once so the
+      // page's natural /feed/<token> XHR can be caught (missed after Cloudflare).
+      webViewRef.current?.injectJavaScript(buildCapitalOneOfferCaptureJs());
+      webViewRef.current?.injectJavaScript(buildCapitalOneSyncReadOrReloadJs());
       return;
     }
 
@@ -1820,7 +1922,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     const isWells = bank === 'wells_fargo';
     const isCiti = bank === 'citi';
     const isUsBank = bank === 'us_bank';
-    if (!isAmex && !isWells && !isCiti && !isUsBank && !fullCardName) {
+    const isCapOne = bank === 'capital_one';
+    if (!isAmex && !isWells && !isCiti && !isUsBank && !isCapOne && !fullCardName) {
       throw new Error('Could not read the Chase card name. Nothing was saved.');
     }
     const result = await saveCardSnapshot(user.uid, isWells
@@ -1847,6 +1950,14 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
           phase: '',
           json: payload,
         }
+      : isCapOne
+      ? {
+          bank: 'capital_one',
+          cardName: 'Capital One',
+          cardLast4: null,
+          phase: '',
+          json: payload,
+        }
       : isAmex
       ? {
           bank,
@@ -1867,13 +1978,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         });
 
     const savedCard = {
-      cardName: isWells ? 'Wells Fargo' : isUsBank ? 'US Bank' : (fullCardName || 'Unknown Card'),
+      cardName: isWells ? 'Wells Fargo' : isUsBank ? 'US Bank' : isCapOne ? 'Capital One' : (fullCardName || 'Unknown Card'),
       count: result.synced ?? 0,
-      phase: isWells || isCiti || isUsBank ? '' : phase,
+      phase: isWells || isCiti || isUsBank || isCapOne ? '' : phase,
     };
     syncedCardsRef.current = replaceCardPass(syncedCardsRef.current, savedCard);
 
-    if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank') {
+    if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'capital_one') {
       setSyncing(false);
       const total = syncedCardsRef.current.reduce((sum, card) => sum + card.count, 0);
       setMode(SYNC_MODES.DONE);
@@ -2356,6 +2467,56 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         return;
       }
 
+      if (data.type === 'CAPONE_ON_OFFERS' && bank === 'capital_one') {
+        offersRedirectRef.current = false;
+        setOnLoginPage(false);
+        setOnOffersPage(true);
+        webViewRef.current?.injectJavaScript(buildCapitalOneDetectCardsJs());
+        return;
+      }
+
+      if (data.type === 'CAPONE_EXPAND_STATUS' && bank === 'capital_one') {
+        console.log('[CapOne] expand', data.clicks, 'stash', data.stashBefore, '->', data.stashAfter, 'dom', data.domTiles);
+        return;
+      }
+
+      if (data.type === 'CAPONE_CARDS' && bank === 'capital_one') {
+        const cards = Array.isArray(data.cards) ? data.cards : [];
+        console.log('[CapOne] card picker candidates', cards.length, cards.map(c => c.label).join(' | '), data.href);
+        if (cards.length > 0) {
+          cardOptionsRef.current = cards.map((card, index) => ({
+            label: card.label,
+            selected: !!card.selected,
+            index,
+            testId: `capone-${index}`,
+          }));
+          cardsDiscovered.current = true;
+          setCardCount(cards.length);
+          const activeIdx = cards.findIndex(c => c.selected);
+          cardIndexRef.current = activeIdx >= 0 ? activeIdx : 0;
+          setCardIndexUi(cardIndexRef.current);
+          if (cards[cardIndexRef.current]?.label) {
+            setCurrentCard(cards[cardIndexRef.current].label);
+          }
+        }
+        return;
+      }
+
+      if (data.type === 'CAPONE_CAPTURE_UNAVAILABLE' && bank === 'capital_one') {
+        console.log('[CapOne] CAPONE_CAPTURE_UNAVAILABLE syncStarted=', syncStartedRef.current);
+        if (!syncStartedRef.current) return;
+        syncStartedRef.current = false;
+        setSyncStarted(false);
+        setSyncing(false);
+        setSwitching(false);
+        Alert.alert(
+          'Could not read Capital One offers',
+          'Stay on the offers page and try again. Nothing was changed.'
+        );
+        return;
+      }
+
+
       if (data.type === 'US_BANK_OFFERS' && bank === 'us_bank') {
         if (!syncStartedRef.current) return;
         clearStepTimer();
@@ -2366,6 +2527,20 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         });
         return;
       }
+
+      if (data.type === 'CAPONE_OFFERS' && bank === 'capital_one') {
+        const offerCount = Array.isArray(data.offers?.offers) ? data.offers.offers.length : 0;
+        console.log('[CapOne] CAPONE_OFFERS', offerCount, 'syncStarted=', syncStartedRef.current);
+        if (!syncStartedRef.current) return;
+        clearStepTimer();
+        await handleCaptureResult({
+          payload: data.offers,
+          cardLabel: 'Capital One',
+          phase: '',
+        });
+        return;
+      }
+
 
       // ── Amex JSON capture ─────────────────────────────────────
       if (data.type === 'CAPTURE_JSON' && bank === 'amex') {
@@ -2575,7 +2750,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       || bank === 'amex';
     if (isAutoBank) return null;
 
-    const ready = onOffersPage && pageLoaded;
+    // Cap One: show Sync Offers as soon as we know we're on the feed.
+    // pageLoaded flips on every iframe loadStart/End and would hide the button.
+    const ready = (
+      bank === 'capital_one'
+        ? isCapitalOneSyncOffersReady({ onOffersPage, pageLoaded })
+        : onOffersPage && pageLoaded
+    ) && (bank !== 'amex' || amexCardsReady);
     if (ready) return renderSyncButton();
     return null;
   };
@@ -2600,16 +2781,32 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
               ref={webViewRef}
               source={{ uri: config.url }}
               injectedJavaScriptBeforeContentLoaded={
-                bank === 'chase' ? buildChaseOfferCaptureJs()
-                : bank === 'wells_fargo'
-                  ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
-                : bank === 'citi' ? buildCitiOfferCaptureJs()
-                : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
-                : undefined
+                // Contain window.open / target=_blank in-sheet for every bank.
+                // Cap One especially opens capitaloneoffers.com as a new window.
+                [
+                  buildContainOpenWindowsJs(),
+                  bank === 'chase' ? buildChaseOfferCaptureJs()
+                  : bank === 'wells_fargo'
+                    ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
+                  : bank === 'citi' ? buildCitiOfferCaptureJs()
+                  : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
+                  : bank === 'capital_one'
+                    ? `${buildCapitalOneOfferCaptureJs()}\n${buildCapitalOneAppPromoDismissJs()}`
+                  : '',
+                ].filter(Boolean).join('\n')
               }
               onMessage={handleMessage}
               onNavigationStateChange={handleNavigationStateChange}
+              onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
+              // false: Android treats window.open as same-document navigation.
+              // onOpenWindow remains as a fallback if a new window is still created.
+              setSupportMultipleWindows={false}
+              onOpenWindow={handleOpenWindow}
               onLoadStart={(event) => {
+                // Cap One offers pages load many iframes; each subframe used to
+                // flip pageLoaded/onOffersPage and hide Sync Offers. Ignore that
+                // churn — navigation / CAPONE_ON_OFFERS / loadEnd own Cap One state.
+                if (!shouldClearOffersChromeOnLoadStart(bank)) return;
                 setPageLoaded(false);
                 if (bank === 'chase') {
                   // Do not clear chaseHookReady on every load (Auth hang).

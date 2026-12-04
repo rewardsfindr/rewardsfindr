@@ -74,7 +74,7 @@ export const BANK_CONFIG = {
     offersPaths: ['/nga/products-offers/merchantoffers', 'merchantoffers'],
     loginPaths: ['/login', '/signon', '/sign-on', 'parent-interstitial', 'pageNotFound', 'www.citi.com'],
   },
-  us_bank: {
+us_bank: {
     // Open Account login first — cashback-deals / stale cookies bounce signed-out
     // users to www.usbank.com marketing. After sign-on, SyncWebView goToOffers →
     // offersUrl (Cash Back Deals). Force-login also recovers marketing/home shells.
@@ -85,5 +85,18 @@ export const BANK_CONFIG = {
     color: '#0c2074',
     offersPaths: ['cashback-deals', 'dominjection/cashback-deals'],
     loginPaths: ['/auth/login', 'www.usbank.com'],
+  },
+  capital_one: {
+    // Always open Sign In — never marketing home (avoids Play app banner).
+    // Post-auth: myaccounts → offers feed; do not use stale card-benefits/offers.
+    url: 'https://verified.capitalone.com/auth/signin',
+    loginUrl: 'https://verified.capitalone.com/auth/signin',
+    offersUrl: 'https://capitaloneoffers.com/feed',
+    label: 'Capital One Offers',
+    color: '#d03027',
+    // Feed only — do not treat /login or /authenticate as the offers surface.
+    offersPaths: ['capitaloneoffers.com/feed'],
+    // myaccounts is post-auth account hub (not sign-in) — redirect to offers from there.
+    loginPaths: ['/sign-in', '/signin', '/login', '/auth', 'verified.capitalone.com', 'capitaloneoffers.com/login'],
   },
 };
