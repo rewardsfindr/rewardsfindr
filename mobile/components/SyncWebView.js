@@ -121,6 +121,7 @@ import {
 import {
   buildOpenWindowRedirectJs,
   shouldAllowSyncWebViewNavigation,
+  rewriteIntentBrowserFallback,
   buildContainOpenWindowsJs,
 } from './sync/syncWebViewNavigation.js';
 import { parseCardLabel }                                 from './sync/cardLabel.js';
@@ -927,8 +928,25 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     webViewRef.current.injectJavaScript(js);
   };
 
-  const handleShouldStartLoadWithRequest = (request) =>
-    shouldAllowSyncWebViewNavigation(request?.url);
+  const handleShouldStartLoadWithRequest = (request) => {
+    const url = request?.url || '';
+    if (shouldAllowSyncWebViewNavigation(url)) return true;
+    // BoA INTENT deeplink: keep https fallback in-sheet; never open the app /
+    // never follow staticweb mweb (AuthHub cookies do not carry).
+    const fallback = rewriteIntentBrowserFallback(url, { rejectMweb: true });
+    if (fallback && webViewRef.current) {
+      console.log('[sync-nav] intent→https fallback', fallback.slice(0, 120));
+      webViewRef.current.injectJavaScript(
+        `window.location.replace(${JSON.stringify(fallback)}); true;`,
+      );
+    } else if (/^intent:/i.test(url)) {
+      console.log('[sync-nav] blocked intent escape (no safe https fallback)');
+      if (bank === 'bofa') {
+        webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+      }
+    }
+    return false;
+  };
 
   const handleLoadEnd = (syntheticEvent) => {
     const url = (syntheticEvent?.nativeEvent?.url || currentUrl).toLowerCase();
@@ -1020,12 +1038,16 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         goToBofaCatalog();
         return;
       }
-      // Private brain → AO error, or mweb Log In (no AuthHub cookie share): try next SSO.
-      if (
-        isBofaAoErrorUrl(url)
-        || (isBofaMwebDealsUrl(url) && onLogin)
-        || (url.includes('accounts-home') && isBofaAoErrorUrl(url))
-      ) {
+      // Never follow mweb Log In as progress — leave sheet; advance SSO fallback.
+      if (isBofaMwebDealsUrl(url)) {
+        setOnOffersPage(false);
+        offersRedirectRef.current = false;
+        console.log('[bofa-sso] reject mweb cookie jar', url.slice(0, 120));
+        goToBofaSso({ advance: true });
+        return;
+      }
+      // Private brain → AO error: try next SSO.
+      if (isBofaAoErrorUrl(url)) {
         setOnOffersPage(false);
         offersRedirectRef.current = false;
         goToBofaSso({ advance: true });
@@ -1033,11 +1055,16 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       }
       if (onPromotions) {
         setOnOffersPage(false);
-        // Unauthed bare-/search bounce — advance SSO fallback while signed in.
-        if (bofaSignedInRef.current === true) {
+        if (bofaSignedInRef.current === true || url.includes('bankofamerica')) {
           offersRedirectRef.current = false;
           goToBofaSso({ advance: true });
         }
+        return;
+      }
+      // Warm accounts-home (skeleton): fire SSO even if PAGE_STATE signedIn is slow.
+      if (url.includes('accounts-home') && !onLogin) {
+        setBofaSignedIn(true);
+        goToBofaSso();
         return;
       }
       if (shouldRedirectBofaToOffers(url, { signedIn: bofaSignedInRef.current === true })) {
@@ -2741,6 +2768,15 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         const signedIn = data.signedIn === true;
         setBofaSignedIn(signedIn);
         if (signedIn) setOnLoginPage(false);
+        return;
+      }
+
+      if (data.type === 'BOFA_SSO_ASSIST' && bank === 'bofa') {
+        console.log('[bofa-sso-assist]', {
+          action: data.action,
+          mweb: data.mweb,
+          label: data.label,
+        });
         return;
       }
 

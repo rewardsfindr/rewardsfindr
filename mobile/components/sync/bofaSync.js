@@ -547,25 +547,49 @@ export const buildBofaOffersVisibleJs = () => `
   true;
 `;
 
-// Prefer browser continue on Brain deeplink interstitial (INTENT app hop).
+// Prefer in-sheet browser continue on Brain INTENT interstitial.
+// Never hop to defaultMwebURL (staticweb cavmwebbactouch) — separate cookie jar.
 export const buildBofaSsoAssistJs = () => `
   (function() {
     try {
       var href = String((window.location && window.location.href) || '').toLowerCase();
+      var html = '';
+      try { html = String((document.documentElement && document.documentElement.outerHTML) || ''); } catch (e) {}
       var assist = href.indexOf('brain/redirect') !== -1
         || href.indexOf('deeplink') !== -1
-        || href.indexOf('cavmwebbactouch') !== -1
-        || href.indexOf('deeplinkingsolution') !== -1;
+        || href.indexOf('deeplinkingsolution') !== -1
+        || /deepLinkingSolution\\s*=\\s*'INTENT'|brainAppSolnInt_ftl/i.test(html);
       if (!assist) return;
+      // Click Continue / Open in browser if the interstitial exposes it.
       var nodes = document.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]');
       for (var i = 0; i < nodes.length; i++) {
         var el = nodes[i];
         var t = String(el.textContent || el.value || el.getAttribute('aria-label') || '')
           .replace(/\\s+/g, ' ').trim();
+        var link = String(el.href || '');
+        if (/intent:/i.test(link)) continue;
         if (/continue\\s*(in\\s*)?(browser|web|online)|use\\s*(the\\s*)?browser|open\\s*in\\s*browser|proceed\\s*(online|here)|continue\\s*here|skip\\s*to\\s*web/i.test(t)) {
           try { el.click(); } catch (e) {}
-          break;
+          if (window.ReactNativeWebView) {
+            window.ReactNativeWebView.postMessage(JSON.stringify({
+              type: 'BOFA_SSO_ASSIST',
+              action: 'click_continue',
+              label: t.slice(0, 80),
+            }));
+          }
+          return;
         }
+      }
+      // Parse defaultMwebURL only to report — do not navigate there (loses AuthHub).
+      var m = html.match(/defaultMwebURL\\s*=\\s*'([^']+)'/);
+      var mweb = m && m[1] ? m[1] : '';
+      if (window.ReactNativeWebView) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: 'BOFA_SSO_ASSIST',
+          action: 'intent_blocked',
+          mweb: String(mweb).slice(0, 180),
+          hasIntent: true,
+        }));
       }
     } catch (e) {}
   })();

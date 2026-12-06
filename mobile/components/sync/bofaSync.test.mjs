@@ -182,7 +182,12 @@ test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containme
   assert.match(syncSource, /goToBofaCatalog/);
   assert.match(syncSource, /BOFA_SSO_URL/);
   assert.match(syncSource, /buildBofaSsoAssistJs/);
+  assert.match(syncSource, /rewriteIntentBrowserFallback/);
+  assert.match(syncSource, /BOFA_SSO_ASSIST/);
+  assert.match(syncSource, /accounts-home/);
   assert.equal(typeof buildBofaOffersVisibleJs(), 'string');
+  assert.match(buildBofaSsoAssistJs(), /intent_blocked/);
+  assert.doesNotMatch(buildBofaSsoAssistJs(), /location\\.href\\s*=\\s*mweb/);
   assert.match(buildBofaOffersVisibleJs(), /BOFA_ON_OFFERS/);
   assert.match(buildBofaOffersVisibleJs(), /merchant-rewards/);
   assert.match(buildBofaOffersVisibleJs(), /\/search/);

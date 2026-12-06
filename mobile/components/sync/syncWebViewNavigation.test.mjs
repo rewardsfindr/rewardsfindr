@@ -7,6 +7,7 @@ import {
   buildOpenWindowRedirectJs,
   buildContainOpenWindowsJs,
   shouldAllowSyncWebViewNavigation,
+  rewriteIntentBrowserFallback,
 } from './syncWebViewNavigation.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -34,6 +35,29 @@ test('shouldAllowSyncWebViewNavigation blocks intent/market/mailto and other sch
   assert.equal(shouldAllowSyncWebViewNavigation('tel:+15551212'), false);
   assert.equal(shouldAllowSyncWebViewNavigation('javascript:alert(1)'), false);
   assert.equal(shouldAllowSyncWebViewNavigation('about:srcdoc'), false);
+});
+
+test('rewriteIntentBrowserFallback keeps safe https; rejects cavmwebbactouch mweb', () => {
+  assert.equal(rewriteIntentBrowserFallback('https://example.com'), null);
+  const safe = rewriteIntentBrowserFallback(
+    'intent://deals#Intent;scheme=bofa;package=com.infonow.android.card.boa;'
+    + 'S.browser_fallback_url=https%3A%2F%2Fsecure.bankofamerica.com%2Fmyaccounts%2F;'
+    + 'end',
+  );
+  assert.equal(safe, 'https://secure.bankofamerica.com/myaccounts/');
+  const mweb = rewriteIntentBrowserFallback(
+    'intent://deals#Intent;scheme=bofa;'
+    + 'S.browser_fallback_url=https%3A%2F%2Fstaticweb.bankofamerica.com%2Fcavmwebbactouch%2Fcommon%2Findex.html;'
+    + 'end',
+  );
+  assert.equal(mweb, null);
+  assert.equal(
+    rewriteIntentBrowserFallback(
+      'intent://deals#Intent;S.browser_fallback_url=https%3A%2F%2Fstaticweb.bankofamerica.com%2Fx;end',
+      { rejectMweb: false },
+    ),
+    'https://staticweb.bankofamerica.com/x',
+  );
 });
 
 test('buildOpenWindowRedirectJs injects JSON-safe location.href redirect', () => {
