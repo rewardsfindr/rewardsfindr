@@ -26,6 +26,7 @@ import {
   BOFA_EXPAND_MAX_CLICKS,
   BOFA_ENTRY_URL,
   BOFA_SSO_URL,
+  BOFA_SSO_FALLBACK_URLS,
   BOFA_OFFERS_URL,
   BOFA_ANDROID_CHROME_USER_AGENT,
   stripBofaOffers,
@@ -34,6 +35,8 @@ import {
   isBofaLoginUrl,
   isBofaPromotionsUrl,
   isBofaSsoUrl,
+  isBofaAoErrorUrl,
+  nextBofaSsoUrl,
   shouldRedirectBofaToOffers,
   shouldRedirectBofaToCatalog,
   buildBofaSsoAssistJs,
@@ -124,10 +127,11 @@ test('Bank of America opens secure Sign In and is marked supported', () => {
     config.offersUrl,
     'https://deals.merchant-rewards.com/search?exclude_activated_offers=true',
   );
-  assert.equal(
-    config.ssoUrl,
-    'https://secure.bankofamerica.com/myaccounts/brain/redirect.go?target=deals_newest',
-  );
+  assert.match(config.ssoUrl, /public\/brain\/redirect\.go/);
+  assert.match(config.ssoUrl, /channel=mobile/);
+  assert.equal(config.ssoUrl, BOFA_SSO_URL);
+  assert.ok(BOFA_SSO_FALLBACK_URLS.length >= 2);
+  assert.equal(BOFA_SSO_FALLBACK_URLS[0], BOFA_SSO_URL);
   assert.equal(config.offersUrl.includes('welcome-basket'), false);
   assert.equal(config.loginPaths.includes('secure.bankofamerica.com'), false);
   assert.ok(config.loginPaths.length > 0);
@@ -220,6 +224,13 @@ test('redirect helpers recognize deals vs login vs post-auth BoA shells', () => 
   assert.equal(isBofaLoginUrl('https://secure.bankofamerica.com/accounts-home/'), false);
   assert.equal(isBofaSsoUrl(BOFA_SSO_URL), true);
   assert.equal(isBofaLoginUrl(BOFA_SSO_URL), false);
+  assert.equal(
+    isBofaAoErrorUrl('https://secure.bankofamerica.com/accounts-home/?msgId=ao_default_error&target=consumerao'),
+    true,
+  );
+  assert.equal(nextBofaSsoUrl(0), BOFA_SSO_URL);
+  assert.match(nextBofaSsoUrl(1) || '', /deeplink\/redirect\.go/);
+  assert.equal(nextBofaSsoUrl(99), null);
   assert.equal(isBofaPromotionsUrl('https://promotions.bankofamerica.com/en/deals'), true);
   assert.equal(shouldRedirectBofaToOffers('https://www.bankofamerica.com/', { signedIn: false }), false);
   assert.equal(shouldRedirectBofaToOffers('https://www.bankofamerica.com/', { signedIn: true }), true);

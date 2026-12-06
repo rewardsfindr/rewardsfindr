@@ -106,11 +106,15 @@ import {
   BOFA_EXPAND_MAX_CLICKS,
   BOFA_ANDROID_CHROME_USER_AGENT,
   BOFA_SSO_URL,
+  BOFA_SSO_FALLBACK_URLS,
   BOFA_OFFERS_URL,
   isBofaCatalogUrl,
   isBofaDealsUrl,
   isBofaPromotionsUrl,
   isBofaSsoUrl,
+  isBofaAoErrorUrl,
+  isBofaMwebDealsUrl,
+  nextBofaSsoUrl,
   shouldRedirectBofaToOffers,
   shouldRedirectBofaToCatalog,
 } from './sync/bofaSync.js';
@@ -1016,13 +1020,23 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         goToBofaCatalog();
         return;
       }
+      // Private brain → AO error, or mweb Log In (no AuthHub cookie share): try next SSO.
+      if (
+        isBofaAoErrorUrl(url)
+        || (isBofaMwebDealsUrl(url) && onLogin)
+        || (url.includes('accounts-home') && isBofaAoErrorUrl(url))
+      ) {
+        setOnOffersPage(false);
+        offersRedirectRef.current = false;
+        goToBofaSso({ advance: true });
+        return;
+      }
       if (onPromotions) {
         setOnOffersPage(false);
-        // Unauthed bare-/search bounce — retry SSO (not catalog) while signed in.
-        if (bofaSignedInRef.current === true && bofaSsoRetryRef.current < 2) {
+        // Unauthed bare-/search bounce — advance SSO fallback while signed in.
+        if (bofaSignedInRef.current === true) {
           offersRedirectRef.current = false;
-          bofaSsoRetryRef.current += 1;
-          goToBofaSso();
+          goToBofaSso({ advance: true });
         }
         return;
       }
@@ -1073,15 +1087,21 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
-  /** BoA: AuthHub session → brain SSO (cardholder token). Never bare /search first. */
-  const goToBofaSso = () => {
+  /** BoA: AuthHub session → public mobile brain SSO (then fallbacks). Never bare /search. */
+  const goToBofaSso = ({ advance = false } = {}) => {
     if (bank !== 'bofa') return;
     if (offersRedirectRef.current || syncStartedRef.current) return;
-    const target = config.ssoUrl || BOFA_SSO_URL;
-    if (!target) return;
+    if (advance) bofaSsoRetryRef.current += 1;
+    const idx = bofaSsoRetryRef.current;
+    const target = nextBofaSsoUrl(idx, config.ssoUrls || BOFA_SSO_FALLBACK_URLS)
+      || (idx === 0 ? (config.ssoUrl || BOFA_SSO_URL) : null);
+    if (!target) {
+      console.log('[bofa-sso] exhausted fallbacks — no merchant-rewards token path', { idx });
+      return;
+    }
     offersRedirectRef.current = true;
     bofaCatalogRedirectRef.current = false;
-    console.log('[bofa-sso] bridge', { target });
+    console.log('[bofa-sso] bridge', { idx, target });
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 

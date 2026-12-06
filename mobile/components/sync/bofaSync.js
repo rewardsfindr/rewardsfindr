@@ -299,10 +299,17 @@ export const buildBofaOfferCaptureJs = () => `
 // Secure AuthHub Sign In — marketing homepage often paints blank / hides the
 // SPA form in Android WebView; dogfood uses this URL for password login.
 export const BOFA_ENTRY_URL = 'https://secure.bankofamerica.com/auth/signon/#/login';
-// Post-AuthHub SSO bridge — establishes merchant-rewards cardholder token.
-// Bare /search without this bounces to promotions.bankofamerica.com (0 offers).
+// Post-AuthHub SSO — public mobile brain path (Studio/Cap One-style channel=mobile).
+// Private `…/brain/redirect.go?target=deals_newest` → accounts-home?msgId=ao_default_error
+// in SyncWebView (shots 118–119). Bare /search → promotions (no token).
 export const BOFA_SSO_URL =
-  'https://secure.bankofamerica.com/myaccounts/brain/redirect.go?target=deals_newest';
+  'https://secure.bankofamerica.com/myaccounts/public/brain/redirect.go'
+  + '?target=deals_newest&screen=Deals:Entry&SortedBy=Newest&version=7.1.0&channel=mobile';
+export const BOFA_SSO_FALLBACK_URLS = [
+  BOFA_SSO_URL,
+  'https://www.bankofamerica.com/deeplink/redirect.go'
+    + '?target=deals_newest&screen=Deals:Entry&SortedBy=Newest&version=7.1.0',
+];
 // Full catalog (Rakesh 2026-12-06). Only after SSO. welcome-basket is teaser (~17).
 export const BOFA_OFFERS_URL =
   'https://deals.merchant-rewards.com/search?exclude_activated_offers=true';
@@ -403,14 +410,39 @@ export function isBofaPromotionsUrl(url) {
   return value.includes('promotions.bankofamerica.com');
 }
 
-/** Brain SSO bridge that mints the merchant-rewards session. */
+/** Brain / deeplink SSO bridge that should mint the merchant-rewards session. */
 export function isBofaSsoUrl(url) {
   const value = String(url || '').toLowerCase();
   if (!value) return false;
   return value.includes('brain/redirect.go')
+    || value.includes('deeplink/redirect.go')
     || value.includes('target=deals_newest')
     || value.includes('source=deals')
     || value.includes('source=offers');
+}
+
+/** AO dashboard hard-fail after private brain redirect (no merchant-rewards). */
+export function isBofaAoErrorUrl(url) {
+  const value = String(url || '').toLowerCase();
+  if (!value) return false;
+  return value.includes('ao_default_error')
+    || value.includes('msgid=ao_default_error');
+}
+
+/** Mobile web deals shell — separate login jar; not AuthHub session SSO. */
+export function isBofaMwebDealsUrl(url) {
+  const value = String(url || '').toLowerCase();
+  if (!value) return false;
+  return value.includes('cavmwebbactouch')
+    || value.includes('staticweb.bankofamerica.com');
+}
+
+/** Pick next SSO URL by attempt index; null when fallbacks exhausted. */
+export function nextBofaSsoUrl(attemptIndex = 0, urls = BOFA_SSO_FALLBACK_URLS) {
+  const list = Array.isArray(urls) && urls.length ? urls : BOFA_SSO_FALLBACK_URLS;
+  const idx = Number(attemptIndex) || 0;
+  if (idx < 0 || idx >= list.length) return null;
+  return list[idx] || null;
 }
 
 /**
@@ -469,6 +501,7 @@ export const buildBofaOffersVisibleJs = () => `
         || host.indexOf('merchant-rewards.com') !== -1;
       var onPromotions = host.indexOf('promotions.bankofamerica.com') !== -1;
       var onSso = href.indexOf('brain/redirect.go') !== -1
+        || href.indexOf('deeplink/redirect.go') !== -1
         || href.indexOf('target=deals_newest') !== -1
         || href.indexOf('source=deals') !== -1;
       // Gate sync/auto-start to the full search catalog only — not welcome-basket.
