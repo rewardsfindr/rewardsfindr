@@ -97,10 +97,12 @@ import {
 } from './sync/usBankSync.js';
 import {
   buildBofaOfferCaptureJs,
+  buildBofaAuthCompatJs,
   buildBofaOffersVisibleJs,
   buildBofaCaptureWhenReadyJs,
   BOFA_CAPTURE_READY_TIMEOUT_MS,
   BOFA_CAPTURE_POLL_MS,
+  BOFA_ANDROID_CHROME_USER_AGENT,
   shouldRedirectBofaToOffers,
 } from './sync/bofaSync.js';
 import {
@@ -2881,6 +2883,9 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
             <WebView
               ref={webViewRef}
               source={{ uri: config.url }}
+              // BoA AuthHub: drop WebView "; wv" UA so passkey capability + password
+              // encryption init can run (see buildBofaAuthCompatJs).
+              {...(bank === 'bofa' ? { userAgent: BOFA_ANDROID_CHROME_USER_AGENT } : null)}
               injectedJavaScriptBeforeContentLoaded={
                 // Contain window.open / target=_blank in-sheet for every bank.
                 // BoA especially opens deals.merchant-rewards.com as a new window.
@@ -2891,7 +2896,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                     ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
                   : bank === 'citi' ? buildCitiOfferCaptureJs()
                   : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
-                  : bank === 'bofa' ? buildBofaOfferCaptureJs()
+                  : bank === 'bofa'
+                    ? `${buildBofaAuthCompatJs()}\n${buildBofaOfferCaptureJs()}`
                   : '',
                 ].filter(Boolean).join('\n')
               }
@@ -2902,6 +2908,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
               // onOpenWindow remains as a fallback if a new window is still created.
               setSupportMultipleWindows={false}
               onOpenWindow={handleOpenWindow}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
               onLoadStart={(event) => {
                 setPageLoaded(false);
                 if (bank === 'chase') {

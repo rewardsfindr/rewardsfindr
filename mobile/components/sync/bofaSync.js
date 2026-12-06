@@ -294,8 +294,84 @@ export const buildBofaOfferCaptureJs = () => `
   true;
 `;
 
-export const BOFA_ENTRY_URL = 'https://www.bankofamerica.com/';
+// Secure AuthHub Sign In — marketing homepage often paints blank / hides the
+// SPA form in Android WebView; dogfood uses this URL for password login.
+export const BOFA_ENTRY_URL = 'https://secure.bankofamerica.com/auth/signon/#/login';
 export const BOFA_OFFERS_URL = 'https://deals.merchant-rewards.com/hub/welcome-basket/';
+
+/**
+ * Chrome Android UA without the WebView "; wv" marker. BoA AuthHub treats the
+ * stock WebView UA as unsupported for passkey capability probes and then fails
+ * password encryption init (processEncryption reading undefined.algo).
+ */
+export const BOFA_ANDROID_CHROME_USER_AGENT =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 6a) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+
+/**
+ * Before AuthHub runs: stub missing PublicKeyCredential so getPasskeyCapabilities
+ * does not throw, and unhide #ah-first-factor-module-container (class "hide") so
+ * User ID / Password paint without CDP. Password login only — no fake WebAuthn
+ * create/get (those stay unsupported).
+ */
+export const buildBofaAuthCompatJs = () => `
+  (function() {
+    try {
+      if (window.__bofaAuthCompatVersion === 1) return;
+      window.__bofaAuthCompatVersion = 1;
+
+      function emptyCapabilities() {
+        return Promise.resolve({
+          conditionalCreate: false,
+          conditionalGet: false,
+          hybridTransport: false,
+          passkeyPlatformAuthenticator: false,
+          userVerifyingPlatformAuthenticator: false,
+        });
+      }
+
+      if (typeof window.PublicKeyCredential === 'undefined') {
+        function PublicKeyCredential() {}
+        PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable = function() {
+          return Promise.resolve(false);
+        };
+        PublicKeyCredential.isConditionalMediationAvailable = function() {
+          return Promise.resolve(false);
+        };
+        PublicKeyCredential.getClientCapabilities = emptyCapabilities;
+        window.PublicKeyCredential = PublicKeyCredential;
+      } else if (typeof window.PublicKeyCredential.getClientCapabilities !== 'function') {
+        window.PublicKeyCredential.getClientCapabilities = emptyCapabilities;
+      }
+
+      function unhideSignOn() {
+        try {
+          var node = document.getElementById('ah-first-factor-module-container');
+          if (!node) return;
+          if (node.classList && node.classList.contains('hide')) {
+            node.classList.remove('hide');
+          }
+          if (node.style && (node.style.display === 'none' || node.getAttribute('hidden') != null)) {
+            node.style.display = '';
+            node.removeAttribute('hidden');
+          }
+        } catch (e) {}
+      }
+
+      unhideSignOn();
+      if (typeof MutationObserver === 'function' && document.documentElement) {
+        var obs = new MutationObserver(function() { unhideSignOn(); });
+        obs.observe(document.documentElement, {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['class', 'style', 'hidden'],
+        });
+        setTimeout(function() { try { obs.disconnect(); } catch (e) {} }, 20000);
+      }
+    } catch (e) {}
+  })();
+  true;
+`;
 
 /** True when the WebView URL is the merchant-rewards deals surface. */
 export function isBofaDealsUrl(url) {

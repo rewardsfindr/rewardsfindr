@@ -87,10 +87,10 @@ export const BANK_CONFIG = {
     loginPaths: ['/auth/login', 'www.usbank.com'],
   },
   bofa: {
-    // Confirmed entry — Bank of America home / sign-in. Deals open on
+    // Secure AuthHub Sign In (not marketing homepage). Deals open on
     // deals.merchant-rewards.com (often via new tab); SyncWebView containment
     // keeps that host in-sheet. Capture runs on the deals host only.
-    url: 'https://www.bankofamerica.com/',
+    url: 'https://secure.bankofamerica.com/auth/signon/#/login',
     offersUrl: 'https://deals.merchant-rewards.com/hub/welcome-basket/',
     label: 'Bank of America Offers',
     color: '#e31837',
@@ -103,6 +103,7 @@ export const BANK_CONFIG = {
       '/login',
       '/sign-in',
       '/signin',
+      '/signon',
       'secure.bankofamerica.com',
       'auth.bankofamerica.com',
     ],

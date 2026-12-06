@@ -15,6 +15,7 @@ import {
 import { isCurrentOffer } from '../../lib/catalog/offerFreshness.js';
 import {
   buildBofaOfferCaptureJs,
+  buildBofaAuthCompatJs,
   buildBofaOffersVisibleJs,
   buildBofaReadJs,
   buildBofaCaptureWhenReadyJs,
@@ -22,6 +23,7 @@ import {
   BOFA_CAPTURE_POLL_MS,
   BOFA_ENTRY_URL,
   BOFA_OFFERS_URL,
+  BOFA_ANDROID_CHROME_USER_AGENT,
   stripBofaOffers,
   isBofaDealsUrl,
   isBofaLoginUrl,
@@ -95,7 +97,7 @@ function readOffers(window, messages) {
   return messages.at(-1);
 }
 
-test('Bank of America opens confirmed entry URL and is marked supported', () => {
+test('Bank of America opens secure Sign In and is marked supported', () => {
   const bofa = BANK_LIST.find((bank) => bank.id === 'bofa');
   assert.equal(bofa.supported, true);
   assert.equal(bofa.label, 'Bank of America');
@@ -107,7 +109,7 @@ test('Bank of America opens confirmed entry URL and is marked supported', () => 
   const config = BANK_CONFIG.bofa;
   assert.equal(config.url, BOFA_ENTRY_URL);
   assert.equal(config.offersUrl, BOFA_OFFERS_URL);
-  assert.equal(config.url, 'https://www.bankofamerica.com/');
+  assert.equal(config.url, 'https://secure.bankofamerica.com/auth/signon/#/login');
   assert.equal(config.offersUrl, 'https://deals.merchant-rewards.com/hub/welcome-basket/');
   assert.ok(config.loginPaths.length > 0);
   assert.ok(config.offersPaths.some((path) => config.offersUrl.toLowerCase().includes(path.toLowerCase())));
@@ -129,9 +131,11 @@ test('home BankGrid treats supported Bank of America as tappable (+ Add), not Co
   assert.equal(bofa.supported ? '+ Add' : 'Coming Soon', '+ Add');
 });
 
-test('SyncWebView wires BoA capture/when-ready/save and in-sheet containment', () => {
+test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containment', () => {
   const syncSource = readRepoFile('..', 'SyncWebView.js');
   assert.match(syncSource, /buildBofaOfferCaptureJs/);
+  assert.match(syncSource, /buildBofaAuthCompatJs/);
+  assert.match(syncSource, /BOFA_ANDROID_CHROME_USER_AGENT/);
   assert.match(syncSource, /buildBofaOffersVisibleJs/);
   assert.match(syncSource, /buildBofaCaptureWhenReadyJs/);
   assert.match(syncSource, /BOFA_CAPTURE_READY_TIMEOUT_MS/);
@@ -153,13 +157,35 @@ test('SyncWebView wires BoA capture/when-ready/save and in-sheet containment', (
   assert.match(buildBofaOffersVisibleJs(), /merchant-rewards/);
 });
 
+test('BoA auth compat polyfills PublicKeyCredential and unhides AuthHub form', () => {
+  assert.match(BOFA_ANDROID_CHROME_USER_AGENT, /Chrome\/131/);
+  assert.equal(BOFA_ANDROID_CHROME_USER_AGENT.includes('; wv'), false);
+  const js = buildBofaAuthCompatJs();
+  assert.match(js, /PublicKeyCredential/);
+  assert.match(js, /getClientCapabilities/);
+  assert.match(js, /ah-first-factor-module-container/);
+  assert.match(js, /classList\.remove\('hide'\)/);
+
+  const window = { __bofaAuthCompatVersion: undefined };
+  new Function('window', 'document', buildBofaAuthCompatJs())(window, {
+    getElementById() { return null; },
+    documentElement: {},
+  });
+  assert.equal(typeof window.PublicKeyCredential, 'function');
+  assert.equal(typeof window.PublicKeyCredential.getClientCapabilities, 'function');
+  return window.PublicKeyCredential.getClientCapabilities().then((caps) => {
+    assert.equal(caps.passkeyPlatformAuthenticator, false);
+  });
+});
+
 test('redirect helpers recognize deals vs login vs post-auth BoA shells', () => {
   assert.equal(isBofaDealsUrl(BOFA_OFFERS_URL), true);
   assert.equal(isBofaDealsUrl('https://deals.merchant-rewards.com/hub/welcome-basket/?x=1'), true);
   assert.equal(isBofaLoginUrl('https://secure.bankofamerica.com/login/sign-in/signOnV2Screen.go'), true);
-  assert.equal(isBofaLoginUrl(BOFA_ENTRY_URL), false);
-  assert.equal(shouldRedirectBofaToOffers(BOFA_ENTRY_URL, { signedIn: false }), false);
-  assert.equal(shouldRedirectBofaToOffers(BOFA_ENTRY_URL, { signedIn: true }), true);
+  assert.equal(isBofaLoginUrl(BOFA_ENTRY_URL), true);
+  assert.equal(isBofaLoginUrl('https://www.bankofamerica.com/'), false);
+  assert.equal(shouldRedirectBofaToOffers('https://www.bankofamerica.com/', { signedIn: false }), false);
+  assert.equal(shouldRedirectBofaToOffers('https://www.bankofamerica.com/', { signedIn: true }), true);
   assert.equal(shouldRedirectBofaToOffers(BOFA_OFFERS_URL, { signedIn: true }), false);
   assert.equal(shouldRedirectBofaToOffers('https://secure.bankofamerica.com/login/', { signedIn: true }), false);
 });
