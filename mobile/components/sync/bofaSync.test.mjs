@@ -27,6 +27,7 @@ import {
   BOFA_ENTRY_URL,
   BOFA_SSO_URL,
   BOFA_SSO_FALLBACK_URLS,
+  BOFA_AUTO_NAV_ENABLED,
   BOFA_OFFERS_URL,
   BOFA_ANDROID_CHROME_USER_AGENT,
   stripBofaOffers,
@@ -156,6 +157,7 @@ test('home BankGrid treats supported Bank of America as tappable (+ Add), not Co
 
 test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containment', () => {
   const syncSource = readRepoFile('..', 'SyncWebView.js');
+  const bofaSource = readRepoFile('.', 'bofaSync.js');
   assert.match(syncSource, /buildBofaOfferCaptureJs/);
   assert.match(syncSource, /buildBofaAuthCompatJs/);
   assert.match(syncSource, /BOFA_ANDROID_CHROME_USER_AGENT/);
@@ -180,6 +182,7 @@ test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containme
   assert.match(syncSource, /shouldRedirectBofaToCatalog/);
   assert.match(syncSource, /goToBofaSso/);
   assert.match(syncSource, /goToBofaCatalog/);
+  assert.match(syncSource, /BOFA_AUTO_NAV_ENABLED/);
   assert.match(syncSource, /BOFA_SSO_URL/);
   assert.match(syncSource, /buildBofaSsoAssistJs/);
   assert.match(syncSource, /rewriteIntentBrowserFallback/);
@@ -188,6 +191,7 @@ test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containme
   assert.equal(typeof buildBofaOffersVisibleJs(), 'string');
   assert.match(buildBofaSsoAssistJs(), /intent_blocked/);
   assert.doesNotMatch(buildBofaSsoAssistJs(), /location\\.href\\s*=\\s*mweb/);
+  assert.match(bofaSource, /BOFA_AUTO_NAV_ENABLED\s*=\s*false/);
   assert.match(buildBofaOffersVisibleJs(), /BOFA_ON_OFFERS/);
   assert.match(buildBofaOffersVisibleJs(), /merchant-rewards/);
   assert.match(buildBofaOffersVisibleJs(), /\/search/);
@@ -424,11 +428,15 @@ test('expand then read clicks Load More / View More and posts BOFA_EXPAND_STATUS
   assert.match(thenRead, /BOFA_CAPTURE_UNAVAILABLE/);
 });
 
-test('SyncWebView wires BoA auto-start on /search catalog only', () => {
+test('SyncWebView wires BoA manual path: auto-start and auto-nav off', () => {
   const syncSource = readRepoFile('..', 'SyncWebView.js');
   assert.match(syncSource, /shouldAutoStartBofa/);
   assert.match(syncSource, /\[bofa-auto-start\]/);
+  assert.match(syncSource, /BOFA_AUTO_NAV_ENABLED/);
+  assert.match(syncSource, /auto-nav off/);
   const modeSource = readRepoFile('.', 'syncMode.js');
-  assert.match(modeSource, /BOFA_AUTO_START_ENABLED\s*=\s*true/);
+  assert.match(modeSource, /BOFA_AUTO_START_ENABLED\s*=\s*false/);
   assert.match(modeSource, /if\s*\(\s*!BOFA_AUTO_START_ENABLED\s*\)\s*return\s+false/);
+  const bofaSrc = readRepoFile('.', 'bofaSync.js');
+  assert.match(bofaSrc, /BOFA_AUTO_NAV_ENABLED\s*=\s*false/);
 });

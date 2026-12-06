@@ -107,6 +107,7 @@ import {
   BOFA_ANDROID_CHROME_USER_AGENT,
   BOFA_SSO_URL,
   BOFA_SSO_FALLBACK_URLS,
+  BOFA_AUTO_NAV_ENABLED,
   BOFA_OFFERS_URL,
   isBofaCatalogUrl,
   isBofaDealsUrl,
@@ -1020,9 +1021,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         bofaSsoRetryRef.current = 0;
         bofaCatalogRedirectRef.current = false;
       }
+      // Manual path: never auto SSO / catalog hop / INTENT. Assist only if he
+      // already landed on an SSO interstitial somehow.
       if (onSso) {
         offersRedirectRef.current = false;
-        webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+        if (BOFA_AUTO_NAV_ENABLED) {
+          webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+        }
         return;
       }
       if (onCatalog) {
@@ -1032,42 +1037,30 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         setBofaSignedIn(true);
         return;
       }
-      if (onDeals && shouldRedirectBofaToCatalog(url)) {
-        offersRedirectRef.current = false;
+      if (onDeals) {
         setBofaSignedIn(true);
-        goToBofaCatalog();
-        return;
-      }
-      // Never follow mweb Log In as progress — leave sheet; advance SSO fallback.
-      if (isBofaMwebDealsUrl(url)) {
-        setOnOffersPage(false);
-        offersRedirectRef.current = false;
-        console.log('[bofa-sso] reject mweb cookie jar', url.slice(0, 120));
-        goToBofaSso({ advance: true });
-        return;
-      }
-      // Private brain → AO error: try next SSO.
-      if (isBofaAoErrorUrl(url)) {
-        setOnOffersPage(false);
-        offersRedirectRef.current = false;
-        goToBofaSso({ advance: true });
-        return;
-      }
-      if (onPromotions) {
-        setOnOffersPage(false);
-        if (bofaSignedInRef.current === true || url.includes('bankofamerica')) {
+        if (BOFA_AUTO_NAV_ENABLED && shouldRedirectBofaToCatalog(url)) {
           offersRedirectRef.current = false;
-          goToBofaSso({ advance: true });
+          goToBofaCatalog();
         }
         return;
       }
-      // Warm accounts-home (skeleton): fire SSO even if PAGE_STATE signedIn is slow.
-      if (url.includes('accounts-home') && !onLogin) {
-        setBofaSignedIn(true);
-        goToBofaSso();
+      if (isBofaMwebDealsUrl(url) || isBofaAoErrorUrl(url) || onPromotions) {
+        setOnOffersPage(false);
+        offersRedirectRef.current = false;
+        if (BOFA_AUTO_NAV_ENABLED) goToBofaSso({ advance: true });
         return;
       }
-      if (shouldRedirectBofaToOffers(url, { signedIn: bofaSignedInRef.current === true })) {
+      // accounts-home / post-login shells: stay put for manual navigation.
+      if (url.includes('accounts-home') && !onLogin) {
+        setBofaSignedIn(true);
+        if (BOFA_AUTO_NAV_ENABLED) goToBofaSso();
+        return;
+      }
+      if (
+        BOFA_AUTO_NAV_ENABLED
+        && shouldRedirectBofaToOffers(url, { signedIn: bofaSignedInRef.current === true })
+      ) {
         goToBofaSso();
       }
       return;
@@ -1104,6 +1097,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
 
   const goToOffers = () => {
     if (bank === 'bofa') {
+      if (!BOFA_AUTO_NAV_ENABLED) return;
       goToBofaSso();
       return;
     }
@@ -1114,9 +1108,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
-  /** BoA: AuthHub session → public mobile brain SSO (then fallbacks). Never bare /search. */
+  /** BoA: AuthHub → public mobile brain SSO (gated; manual path leaves sheet alone). */
   const goToBofaSso = ({ advance = false } = {}) => {
     if (bank !== 'bofa') return;
+    if (!BOFA_AUTO_NAV_ENABLED) {
+      console.log('[bofa-sso] auto-nav off — manual Sign In → navigate → Sync');
+      return;
+    }
     if (offersRedirectRef.current || syncStartedRef.current) return;
     if (advance) bofaSsoRetryRef.current += 1;
     const idx = bofaSsoRetryRef.current;
@@ -1132,9 +1130,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
-  /** BoA: only after merchant-rewards session — hop hub/teaser → /search catalog. */
+  /** BoA: hop hub/teaser → /search (gated; manual path: user opens /search). */
   const goToBofaCatalog = () => {
     if (bank !== 'bofa') return;
+    if (!BOFA_AUTO_NAV_ENABLED) {
+      console.log('[bofa-catalog] auto-nav off — wait for manual /search');
+      return;
+    }
     if (bofaCatalogRedirectRef.current || syncStartedRef.current) return;
     const target = config.offersUrl || BOFA_OFFERS_URL;
     if (!target) return;
@@ -2736,9 +2738,12 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         }
         if (onSso) {
           offersRedirectRef.current = false;
-          webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+          if (BOFA_AUTO_NAV_ENABLED) {
+            webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+          }
           return;
         }
+        if (!BOFA_AUTO_NAV_ENABLED) return;
         if (
           signedIn
           && !onOffers

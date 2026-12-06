@@ -442,20 +442,19 @@ const bofaReadyGate = {
   visible: true,
 };
 
-test('BoA auto-start runs on /search catalog gate (welcome-basket never sets onOffers)', () => {
-  assert.equal(BOFA_AUTO_START_ENABLED, true);
-  assert.equal(shouldAutoStartBofa(bofaReadyGate), true);
+test('BoA auto-start disabled for manual path (gate still requires /search when re-enabled)', () => {
+  assert.equal(BOFA_AUTO_START_ENABLED, false);
+  assert.equal(shouldAutoStartBofa(bofaReadyGate), false);
   assert.equal(
     shouldAutoStartBofa({
       ...bofaReadyGate,
       syncMode: SYNC_MODES.NEEDS_INPUT,
       autoStartConsumed: true,
     }),
-    true,
+    false,
   );
   assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, onOffersPage: false }), false);
   assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, onLoginPage: true }), false);
-  assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, autoStartConsumed: true }), false);
 });
 
 test('US Bank mode: capturing + login → needsInput; timeout/unavailable → failed', () => {

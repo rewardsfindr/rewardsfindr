@@ -207,10 +207,12 @@ export function shouldAutoStartUsBank({
 }
 
 /**
- * Auto-start only when onOffersPage is the full /search catalog
- * (buildBofaOffersVisibleJs). welcome-basket teaser never sets onOffers.
+ * Manual path first: Rakesh taps Sync Offers on /search. Auto-start later
+ * once SSO can mint a merchant-rewards token without INTENT.
+ * When true, only /search catalog (buildBofaOffersVisibleJs) may auto-start —
+ * welcome-basket never sets onOffers.
  */
-export const BOFA_AUTO_START_ENABLED = true;
+export const BOFA_AUTO_START_ENABLED = false;
 
 /**
  * Bank of America auto-start / resume gate. Requires the merchant-rewards
