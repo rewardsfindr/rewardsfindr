@@ -25,13 +25,18 @@ import {
   BOFA_CAPTURE_POLL_MS,
   BOFA_EXPAND_MAX_CLICKS,
   BOFA_ENTRY_URL,
+  BOFA_SSO_URL,
   BOFA_OFFERS_URL,
   BOFA_ANDROID_CHROME_USER_AGENT,
   stripBofaOffers,
   isBofaDealsUrl,
   isBofaCatalogUrl,
   isBofaLoginUrl,
+  isBofaPromotionsUrl,
+  isBofaSsoUrl,
   shouldRedirectBofaToOffers,
+  shouldRedirectBofaToCatalog,
+  buildBofaSsoAssistJs,
 } from './bofaSync.js';
 
 const NOW = new Date('2026-01-01T00:00:00.000Z');
@@ -113,12 +118,18 @@ test('Bank of America opens secure Sign In and is marked supported', () => {
   const config = BANK_CONFIG.bofa;
   assert.equal(config.url, BOFA_ENTRY_URL);
   assert.equal(config.offersUrl, BOFA_OFFERS_URL);
+  assert.equal(config.ssoUrl, BOFA_SSO_URL);
   assert.equal(config.url, 'https://secure.bankofamerica.com/auth/signon/#/login');
   assert.equal(
     config.offersUrl,
     'https://deals.merchant-rewards.com/search?exclude_activated_offers=true',
   );
+  assert.equal(
+    config.ssoUrl,
+    'https://secure.bankofamerica.com/myaccounts/brain/redirect.go?target=deals_newest',
+  );
   assert.equal(config.offersUrl.includes('welcome-basket'), false);
+  assert.equal(config.loginPaths.includes('secure.bankofamerica.com'), false);
   assert.ok(config.loginPaths.length > 0);
   assert.ok(config.offersPaths.some((path) => config.offersUrl.toLowerCase().includes(path.toLowerCase())));
 
@@ -162,10 +173,16 @@ test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containme
   assert.match(syncSource, /onShouldStartLoadWithRequest=\{handleShouldStartLoadWithRequest\}/);
   assert.match(syncSource, /setSupportMultipleWindows=\{false\}/);
   assert.match(syncSource, /shouldRedirectBofaToOffers/);
+  assert.match(syncSource, /shouldRedirectBofaToCatalog/);
+  assert.match(syncSource, /goToBofaSso/);
+  assert.match(syncSource, /goToBofaCatalog/);
+  assert.match(syncSource, /BOFA_SSO_URL/);
+  assert.match(syncSource, /buildBofaSsoAssistJs/);
   assert.equal(typeof buildBofaOffersVisibleJs(), 'string');
   assert.match(buildBofaOffersVisibleJs(), /BOFA_ON_OFFERS/);
   assert.match(buildBofaOffersVisibleJs(), /merchant-rewards/);
   assert.match(buildBofaOffersVisibleJs(), /\/search/);
+  assert.match(buildBofaOffersVisibleJs(), /promotions\.bankofamerica\.com/);
   assert.doesNotMatch(buildBofaOffersVisibleJs(), /onOffers = onDealsHost\s*;/);
 });
 
@@ -195,13 +212,23 @@ test('redirect helpers recognize deals vs login vs post-auth BoA shells', () => 
   assert.equal(isBofaCatalogUrl(BOFA_OFFERS_URL), true);
   assert.equal(isBofaDealsUrl('https://deals.merchant-rewards.com/hub/welcome-basket/?x=1'), true);
   assert.equal(isBofaCatalogUrl('https://deals.merchant-rewards.com/hub/welcome-basket/?x=1'), false);
+  assert.equal(shouldRedirectBofaToCatalog('https://deals.merchant-rewards.com/hub/welcome-basket/'), true);
+  assert.equal(shouldRedirectBofaToCatalog(BOFA_OFFERS_URL), false);
   assert.equal(isBofaLoginUrl('https://secure.bankofamerica.com/login/sign-in/signOnV2Screen.go'), true);
   assert.equal(isBofaLoginUrl(BOFA_ENTRY_URL), true);
   assert.equal(isBofaLoginUrl('https://www.bankofamerica.com/'), false);
+  assert.equal(isBofaLoginUrl('https://secure.bankofamerica.com/accounts-home/'), false);
+  assert.equal(isBofaSsoUrl(BOFA_SSO_URL), true);
+  assert.equal(isBofaLoginUrl(BOFA_SSO_URL), false);
+  assert.equal(isBofaPromotionsUrl('https://promotions.bankofamerica.com/en/deals'), true);
   assert.equal(shouldRedirectBofaToOffers('https://www.bankofamerica.com/', { signedIn: false }), false);
   assert.equal(shouldRedirectBofaToOffers('https://www.bankofamerica.com/', { signedIn: true }), true);
+  assert.equal(shouldRedirectBofaToOffers('https://secure.bankofamerica.com/accounts-home/', { signedIn: true }), true);
+  assert.equal(shouldRedirectBofaToOffers(BOFA_SSO_URL, { signedIn: true }), false);
   assert.equal(shouldRedirectBofaToOffers(BOFA_OFFERS_URL, { signedIn: true }), false);
+  assert.equal(shouldRedirectBofaToOffers('https://promotions.bankofamerica.com/en/deals', { signedIn: true }), true);
   assert.equal(shouldRedirectBofaToOffers('https://secure.bankofamerica.com/login/', { signedIn: true }), false);
+  assert.match(buildBofaSsoAssistJs(), /browser/i);
 });
 
 test('fixture strips Farmer’s Dog, H&R Block, and SiriusXM parse cases', () => {

@@ -87,10 +87,10 @@ export const BANK_CONFIG = {
     loginPaths: ['/auth/login', 'www.usbank.com'],
   },
   bofa: {
-    // Secure AuthHub Sign In (not marketing homepage). Deals open on
-    // deals.merchant-rewards.com (often via new tab); SyncWebView containment
-    // keeps that host in-sheet. Capture runs on the deals host only.
+    // Secure AuthHub Sign In → brain SSO (cardholder token) → /search catalog.
+    // Bare /search without SSO bounces to promotions.bankofamerica.com.
     url: 'https://secure.bankofamerica.com/auth/signon/#/login',
+    ssoUrl: 'https://secure.bankofamerica.com/myaccounts/brain/redirect.go?target=deals_newest',
     // Full catalog search (welcome-basket is a public teaser ~17 only).
     offersUrl: 'https://deals.merchant-rewards.com/search?exclude_activated_offers=true',
     label: 'Bank of America Offers',
@@ -102,11 +102,11 @@ export const BANK_CONFIG = {
       'exclude_activated',
     ],
     loginPaths: [
-      '/login',
+      '/auth/signon',
+      '/login/sign-in',
       '/sign-in',
       '/signin',
       '/signon',
-      'secure.bankofamerica.com',
       'auth.bankofamerica.com',
     ],
   },

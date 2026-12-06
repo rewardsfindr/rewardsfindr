@@ -299,7 +299,11 @@ export const buildBofaOfferCaptureJs = () => `
 // Secure AuthHub Sign In — marketing homepage often paints blank / hides the
 // SPA form in Android WebView; dogfood uses this URL for password login.
 export const BOFA_ENTRY_URL = 'https://secure.bankofamerica.com/auth/signon/#/login';
-// Full catalog (Rakesh 2026-12-06). welcome-basket is a public teaser (~17 only).
+// Post-AuthHub SSO bridge — establishes merchant-rewards cardholder token.
+// Bare /search without this bounces to promotions.bankofamerica.com (0 offers).
+export const BOFA_SSO_URL =
+  'https://secure.bankofamerica.com/myaccounts/brain/redirect.go?target=deals_newest';
+// Full catalog (Rakesh 2026-12-06). Only after SSO. welcome-basket is teaser (~17).
 export const BOFA_OFFERS_URL =
   'https://deals.merchant-rewards.com/search?exclude_activated_offers=true';
 
@@ -392,32 +396,69 @@ export function isBofaCatalogUrl(url) {
   return value.includes('/search');
 }
 
-/** True when the URL is a Bank of America sign-in / login shell. */
+/** Public promotions teaser — no cardholder token / no Load More. */
+export function isBofaPromotionsUrl(url) {
+  const value = String(url || '').toLowerCase();
+  if (!value) return false;
+  return value.includes('promotions.bankofamerica.com');
+}
+
+/** Brain SSO bridge that mints the merchant-rewards session. */
+export function isBofaSsoUrl(url) {
+  const value = String(url || '').toLowerCase();
+  if (!value) return false;
+  return value.includes('brain/redirect.go')
+    || value.includes('target=deals_newest')
+    || value.includes('source=deals')
+    || value.includes('source=offers');
+}
+
+/**
+ * AuthHub / classic sign-on only — not accounts-home, brain SSO, or promotions.
+ */
 export function isBofaLoginUrl(url) {
   const value = String(url || '').toLowerCase();
   if (!value) return false;
   if (isBofaDealsUrl(value)) return false;
-  return value.includes('/login')
+  if (isBofaSsoUrl(value)) return false;
+  if (isBofaPromotionsUrl(value)) return false;
+  if (value.includes('accounts-home')) return false;
+  return value.includes('/auth/signon')
+    || value.includes('/login/sign-in')
     || value.includes('/sign-in')
     || value.includes('/signin')
-    || value.includes('secure.bankofamerica.com')
+    || value.includes('/signon')
+    || (value.includes('secure.bankofamerica.com')
+      && (value.includes('/login') || value.includes('/signon') || value.includes('/auth/')))
     || value.includes('auth.bankofamerica.com');
 }
 
 /**
- * After sign-in, Bank of America often lands on an accounts / overview shell.
- * Send that session to the deals host so capture can run.
+ * After AuthHub, send the session through BoA SSO (not bare /search).
+ * Also recover from promotions bounce (unauthed catalog).
  */
 export function shouldRedirectBofaToOffers(url, { signedIn = false } = {}) {
   const value = String(url || '').toLowerCase();
   if (!value) return false;
+  if (!signedIn) return false;
   if (isBofaDealsUrl(value)) return false;
   if (isBofaLoginUrl(value)) return false;
-  if (!signedIn) return false;
-  return value.includes('bankofamerica.com');
+  if (isBofaSsoUrl(value)) return false;
+  if (isBofaPromotionsUrl(value)) return true;
+  return value.includes('bankofamerica.com')
+    || value.includes('accounts-home');
 }
 
-// Page probe: full /search catalog vs teaser vs BoA sign-in shell.
+/** On merchant-rewards with a session, hop teaser/hub → /search catalog. */
+export function shouldRedirectBofaToCatalog(url) {
+  const value = String(url || '').toLowerCase();
+  if (!value) return false;
+  if (!isBofaDealsUrl(value)) return false;
+  if (isBofaCatalogUrl(value)) return false;
+  return true;
+}
+
+// Page probe: /search catalog vs teaser vs AuthHub vs promotions.
 export const buildBofaOffersVisibleJs = () => `
   (function() {
     try {
@@ -426,32 +467,71 @@ export const buildBofaOffersVisibleJs = () => `
       var text = document.body ? (document.body.innerText || '') : '';
       var onDealsHost = host.indexOf('deals.merchant-rewards.com') !== -1
         || host.indexOf('merchant-rewards.com') !== -1;
+      var onPromotions = host.indexOf('promotions.bankofamerica.com') !== -1;
+      var onSso = href.indexOf('brain/redirect.go') !== -1
+        || href.indexOf('target=deals_newest') !== -1
+        || href.indexOf('source=deals') !== -1;
       // Gate sync/auto-start to the full search catalog only — not welcome-basket.
       var onOffers = onDealsHost && href.indexOf('/search') !== -1;
-      var onLoginForm = !onDealsHost && (
-        href.indexOf('/login') !== -1
+      // AuthHub / password form only — not accounts-home or brain SSO.
+      var onLoginForm = !onDealsHost && !onPromotions && !onSso && (
+        href.indexOf('/auth/signon') !== -1
+        || href.indexOf('/login/sign-in') !== -1
         || href.indexOf('/sign-in') !== -1
         || href.indexOf('/signin') !== -1
-        || host.indexOf('secure.bankofamerica.com') !== -1
+        || href.indexOf('/signon') !== -1
         || host.indexOf('auth.bankofamerica.com') !== -1
         || ((/user\\s*id/i.test(text) || /online\\s*id/i.test(text)) && /password/i.test(text))
       );
       var signedIn = (/log\\s*out/i.test(text) || /sign\\s*off/i.test(text) || /sign\\s*out/i.test(text))
         && !onLoginForm;
-      // Deals host without a login prompt ≈ session ok for capture.
+      // Deals host without a login prompt ≈ cardholder session for catalog hop.
       if (!signedIn && onDealsHost && !onLoginForm) signedIn = true;
+      // accounts-home / post-MFA shells without password fields.
+      if (!signedIn && !onLoginForm && !onPromotions
+          && (href.indexOf('accounts-home') !== -1 || href.indexOf('bankofamerica.com') !== -1)
+          && !((/user\\s*id/i.test(text) || /online\\s*id/i.test(text)) && /password/i.test(text))) {
+        if (/accounts|overview|dashboard|sign\\s*off|log\\s*out/i.test(text)) signedIn = true;
+      }
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({
           type: 'BOFA_PAGE_STATE',
           onOffers: !!onOffers,
           signedIn: !!signedIn,
           onLoginForm: !!onLoginForm,
+          onPromotions: !!onPromotions,
+          onSso: !!onSso,
         }));
         if (onOffers) {
           window.ReactNativeWebView.postMessage(JSON.stringify({
             type: 'BOFA_ON_OFFERS',
             signedIn: !!signedIn,
           }));
+        }
+      }
+    } catch (e) {}
+  })();
+  true;
+`;
+
+// Prefer browser continue on Brain deeplink interstitial (INTENT app hop).
+export const buildBofaSsoAssistJs = () => `
+  (function() {
+    try {
+      var href = String((window.location && window.location.href) || '').toLowerCase();
+      var assist = href.indexOf('brain/redirect') !== -1
+        || href.indexOf('deeplink') !== -1
+        || href.indexOf('cavmwebbactouch') !== -1
+        || href.indexOf('deeplinkingsolution') !== -1;
+      if (!assist) return;
+      var nodes = document.querySelectorAll('a, button, [role="button"], input[type="button"], input[type="submit"]');
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var t = String(el.textContent || el.value || el.getAttribute('aria-label') || '')
+          .replace(/\\s+/g, ' ').trim();
+        if (/continue\\s*(in\\s*)?(browser|web|online)|use\\s*(the\\s*)?browser|open\\s*in\\s*browser|proceed\\s*(online|here)|continue\\s*here|skip\\s*to\\s*web/i.test(t)) {
+          try { el.click(); } catch (e) {}
+          break;
         }
       }
     } catch (e) {}

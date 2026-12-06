@@ -99,12 +99,20 @@ import {
   buildBofaOfferCaptureJs,
   buildBofaAuthCompatJs,
   buildBofaOffersVisibleJs,
+  buildBofaSsoAssistJs,
   buildBofaExpandThenReadJs,
   BOFA_CAPTURE_READY_TIMEOUT_MS,
   BOFA_CAPTURE_POLL_MS,
   BOFA_EXPAND_MAX_CLICKS,
   BOFA_ANDROID_CHROME_USER_AGENT,
+  BOFA_SSO_URL,
+  BOFA_OFFERS_URL,
+  isBofaCatalogUrl,
+  isBofaDealsUrl,
+  isBofaPromotionsUrl,
+  isBofaSsoUrl,
   shouldRedirectBofaToOffers,
+  shouldRedirectBofaToCatalog,
 } from './sync/bofaSync.js';
 import {
   buildOpenWindowRedirectJs,
@@ -167,6 +175,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   const syncedCountRef      = useRef(0);
   const chaseRefreshRef     = useRef(false);
   const offersRedirectRef   = useRef(false);
+  const bofaCatalogRedirectRef = useRef(false);
+  const bofaSsoRetryRef     = useRef(0);
   const offersSeenRef       = useRef(false);
   const onOffersPageRef     = useRef(false);
   const onLoginPageRef      = useRef(false);
@@ -534,6 +544,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       syncedCountRef.current      = 0;
       chaseRefreshRef.current     = false;
       offersRedirectRef.current   = false;
+      bofaCatalogRedirectRef.current = false;
+      bofaSsoRetryRef.current     = 0;
       offersSeenRef.current       = false;
       onOffersPageRef.current     = false;
       onLoginPageRef.current      = false;
@@ -974,17 +986,48 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       webViewRef.current?.injectJavaScript(buildBofaOffersVisibleJs());
       if (!url) return;
       const onLogin = (config.loginPaths || []).some(p => url.includes(p.toLowerCase()));
-      const onOffers = !onLogin && (config.offersPaths || []).some(p => url.includes(p.toLowerCase()));
-      setOnOffersPage(onOffers);
-      setOnLoginPage(onLogin && !onOffers);
+      const onCatalog = isBofaCatalogUrl(url);
+      const onDeals = isBofaDealsUrl(url);
+      const onPromotions = isBofaPromotionsUrl(url);
+      const onSso = isBofaSsoUrl(url);
+      // Only /search is the sync surface — not welcome-basket or promotions.
+      setOnOffersPage(onCatalog);
+      setOnLoginPage(onLogin && !onCatalog && !onDeals && !onSso);
       if (onLogin) {
         setBofaSignedIn(false);
+        bofaSsoRetryRef.current = 0;
+        bofaCatalogRedirectRef.current = false;
       }
-      if (onOffers) {
+      if (onSso) {
+        offersRedirectRef.current = false;
+        webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+        return;
+      }
+      if (onCatalog) {
+        offersRedirectRef.current = false;
+        bofaCatalogRedirectRef.current = false;
+        bofaSsoRetryRef.current = 0;
+        setBofaSignedIn(true);
+        return;
+      }
+      if (onDeals && shouldRedirectBofaToCatalog(url)) {
         offersRedirectRef.current = false;
         setBofaSignedIn(true);
-      } else if (shouldRedirectBofaToOffers(url, { signedIn: bofaSignedInRef.current === true })) {
-        goToOffers();
+        goToBofaCatalog();
+        return;
+      }
+      if (onPromotions) {
+        setOnOffersPage(false);
+        // Unauthed bare-/search bounce — retry SSO (not catalog) while signed in.
+        if (bofaSignedInRef.current === true && bofaSsoRetryRef.current < 2) {
+          offersRedirectRef.current = false;
+          bofaSsoRetryRef.current += 1;
+          goToBofaSso();
+        }
+        return;
+      }
+      if (shouldRedirectBofaToOffers(url, { signedIn: bofaSignedInRef.current === true })) {
+        goToBofaSso();
       }
       return;
     }
@@ -1019,10 +1062,37 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   };
 
   const goToOffers = () => {
+    if (bank === 'bofa') {
+      goToBofaSso();
+      return;
+    }
     if (offersRedirectRef.current || syncStartedRef.current) return;
     const target = config.offersUrl || config.url;
     if (!target) return;
     offersRedirectRef.current = true;
+    webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
+  };
+
+  /** BoA: AuthHub session → brain SSO (cardholder token). Never bare /search first. */
+  const goToBofaSso = () => {
+    if (bank !== 'bofa') return;
+    if (offersRedirectRef.current || syncStartedRef.current) return;
+    const target = config.ssoUrl || BOFA_SSO_URL;
+    if (!target) return;
+    offersRedirectRef.current = true;
+    bofaCatalogRedirectRef.current = false;
+    console.log('[bofa-sso] bridge', { target });
+    webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
+  };
+
+  /** BoA: only after merchant-rewards session — hop hub/teaser → /search catalog. */
+  const goToBofaCatalog = () => {
+    if (bank !== 'bofa') return;
+    if (bofaCatalogRedirectRef.current || syncStartedRef.current) return;
+    const target = config.offersUrl || BOFA_OFFERS_URL;
+    if (!target) return;
+    bofaCatalogRedirectRef.current = true;
+    console.log('[bofa-catalog] after SSO', { target });
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
@@ -1331,8 +1401,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     if (bank === 'bofa') {
       if (!onOffersPage || onLoginPage) {
         Alert.alert(
-          'Deals page required',
-          'Open Bank of America deals (merchant-rewards welcome basket), then tap Sync Offers.',
+          'Deals catalog required',
+          'Sign in, wait for Bank of America deals SSO, then open the /search catalog before Sync Offers.',
         );
         return;
       }
@@ -2600,10 +2670,14 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       if (data.type === 'BOFA_PAGE_STATE' && bank === 'bofa') {
         const onOffers = data.onOffers === true;
         const onLoginForm = data.onLoginForm === true;
+        const onPromotions = data.onPromotions === true;
+        const onSso = data.onSso === true;
         const signedIn = data.signedIn === true;
         setBofaSignedIn(signedIn);
         if (onOffers) {
           offersRedirectRef.current = false;
+          bofaCatalogRedirectRef.current = false;
+          bofaSsoRetryRef.current = 0;
           setOnOffersPage(true);
           setOnLoginPage(false);
         } else if (onLoginForm) {
@@ -2611,14 +2685,32 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
           setOnOffersPage(false);
         } else {
           setOnLoginPage(false);
+          if (!onOffers) setOnOffersPage(false);
+        }
+        if (onSso) {
+          offersRedirectRef.current = false;
+          webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+          return;
         }
         if (
           signedIn
           && !onOffers
           && !onLoginForm
-          && shouldRedirectBofaToOffers(currentUrl, { signedIn: true })
+          && isBofaDealsUrl(currentUrl)
+          && shouldRedirectBofaToCatalog(currentUrl)
         ) {
-          goToOffers();
+          goToBofaCatalog();
+          return;
+        }
+        if (
+          signedIn
+          && !onOffers
+          && !onLoginForm
+          && (onPromotions || shouldRedirectBofaToOffers(currentUrl, { signedIn: true }))
+        ) {
+          if (onPromotions && bofaSsoRetryRef.current >= 2) return;
+          if (onPromotions) bofaSsoRetryRef.current += 1;
+          goToBofaSso();
         }
         return;
       }
