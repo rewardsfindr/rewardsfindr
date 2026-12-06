@@ -19,13 +19,17 @@ import {
   buildBofaOffersVisibleJs,
   buildBofaReadJs,
   buildBofaCaptureWhenReadyJs,
+  buildBofaExpandOffersJs,
+  buildBofaExpandThenReadJs,
   BOFA_CAPTURE_READY_TIMEOUT_MS,
   BOFA_CAPTURE_POLL_MS,
+  BOFA_EXPAND_MAX_CLICKS,
   BOFA_ENTRY_URL,
   BOFA_OFFERS_URL,
   BOFA_ANDROID_CHROME_USER_AGENT,
   stripBofaOffers,
   isBofaDealsUrl,
+  isBofaCatalogUrl,
   isBofaLoginUrl,
   shouldRedirectBofaToOffers,
 } from './bofaSync.js';
@@ -110,7 +114,11 @@ test('Bank of America opens secure Sign In and is marked supported', () => {
   assert.equal(config.url, BOFA_ENTRY_URL);
   assert.equal(config.offersUrl, BOFA_OFFERS_URL);
   assert.equal(config.url, 'https://secure.bankofamerica.com/auth/signon/#/login');
-  assert.equal(config.offersUrl, 'https://deals.merchant-rewards.com/hub/welcome-basket/');
+  assert.equal(
+    config.offersUrl,
+    'https://deals.merchant-rewards.com/search?exclude_activated_offers=true',
+  );
+  assert.equal(config.offersUrl.includes('welcome-basket'), false);
   assert.ok(config.loginPaths.length > 0);
   assert.ok(config.offersPaths.some((path) => config.offersUrl.toLowerCase().includes(path.toLowerCase())));
 
@@ -137,8 +145,10 @@ test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containme
   assert.match(syncSource, /buildBofaAuthCompatJs/);
   assert.match(syncSource, /BOFA_ANDROID_CHROME_USER_AGENT/);
   assert.match(syncSource, /buildBofaOffersVisibleJs/);
-  assert.match(syncSource, /buildBofaCaptureWhenReadyJs/);
+  assert.match(syncSource, /buildBofaExpandThenReadJs/);
   assert.match(syncSource, /BOFA_CAPTURE_READY_TIMEOUT_MS/);
+  assert.match(syncSource, /BOFA_EXPAND_MAX_CLICKS/);
+  assert.match(syncSource, /BOFA_EXPAND_STATUS/);
   assert.match(syncSource, /bank === 'bofa'/);
   assert.match(syncSource, /BOFA_ON_OFFERS/);
   assert.match(syncSource, /BOFA_PAGE_STATE/);
@@ -155,6 +165,8 @@ test('SyncWebView wires BoA capture/auth-compat/Chrome UA and in-sheet containme
   assert.equal(typeof buildBofaOffersVisibleJs(), 'string');
   assert.match(buildBofaOffersVisibleJs(), /BOFA_ON_OFFERS/);
   assert.match(buildBofaOffersVisibleJs(), /merchant-rewards/);
+  assert.match(buildBofaOffersVisibleJs(), /\/search/);
+  assert.doesNotMatch(buildBofaOffersVisibleJs(), /onOffers = onDealsHost\s*;/);
 });
 
 test('BoA auth compat polyfills PublicKeyCredential and unhides AuthHub form', () => {
@@ -180,7 +192,9 @@ test('BoA auth compat polyfills PublicKeyCredential and unhides AuthHub form', (
 
 test('redirect helpers recognize deals vs login vs post-auth BoA shells', () => {
   assert.equal(isBofaDealsUrl(BOFA_OFFERS_URL), true);
+  assert.equal(isBofaCatalogUrl(BOFA_OFFERS_URL), true);
   assert.equal(isBofaDealsUrl('https://deals.merchant-rewards.com/hub/welcome-basket/?x=1'), true);
+  assert.equal(isBofaCatalogUrl('https://deals.merchant-rewards.com/hub/welcome-basket/?x=1'), false);
   assert.equal(isBofaLoginUrl('https://secure.bankofamerica.com/login/sign-in/signOnV2Screen.go'), true);
   assert.equal(isBofaLoginUrl(BOFA_ENTRY_URL), true);
   assert.equal(isBofaLoginUrl('https://www.bankofamerica.com/'), false);
@@ -354,11 +368,24 @@ test('capture-when-ready poll constants and script are wired', () => {
   assert.match(js, /merchant-rewards/);
 });
 
-test('SyncWebView still wires BoA auto-start gate (flag off keeps sheet open for catalog hunt)', () => {
+test('expand then read clicks Load More / View More and posts BOFA_EXPAND_STATUS', () => {
+  assert.equal(typeof BOFA_EXPAND_MAX_CLICKS, 'number');
+  assert.ok(BOFA_EXPAND_MAX_CLICKS >= 60);
+  const expandJs = buildBofaExpandOffersJs();
+  assert.match(expandJs, /load\)\\s\*more/i);
+  assert.match(expandJs, /BOFA_EXPAND_STATUS/);
+  assert.match(expandJs, /__bofaExpandOffers/);
+  const thenRead = buildBofaExpandThenReadJs();
+  assert.match(thenRead, /BOFA_OFFERS/);
+  assert.match(thenRead, /__bofaExpandOffers/);
+  assert.match(thenRead, /BOFA_CAPTURE_UNAVAILABLE/);
+});
+
+test('SyncWebView wires BoA auto-start on /search catalog only', () => {
   const syncSource = readRepoFile('..', 'SyncWebView.js');
   assert.match(syncSource, /shouldAutoStartBofa/);
   assert.match(syncSource, /\[bofa-auto-start\]/);
   const modeSource = readRepoFile('.', 'syncMode.js');
-  assert.match(modeSource, /BOFA_AUTO_START_ENABLED\s*=\s*false/);
+  assert.match(modeSource, /BOFA_AUTO_START_ENABLED\s*=\s*true/);
   assert.match(modeSource, /if\s*\(\s*!BOFA_AUTO_START_ENABLED\s*\)\s*return\s+false/);
 });

@@ -442,18 +442,20 @@ const bofaReadyGate = {
   visible: true,
 };
 
-test('BoA auto-start flag is off during catalog hunt (sheet must stay open)', () => {
-  assert.equal(BOFA_AUTO_START_ENABLED, false);
-  assert.equal(shouldAutoStartBofa(bofaReadyGate), false);
+test('BoA auto-start runs on /search catalog gate (welcome-basket never sets onOffers)', () => {
+  assert.equal(BOFA_AUTO_START_ENABLED, true);
+  assert.equal(shouldAutoStartBofa(bofaReadyGate), true);
   assert.equal(
     shouldAutoStartBofa({
       ...bofaReadyGate,
       syncMode: SYNC_MODES.NEEDS_INPUT,
       autoStartConsumed: true,
     }),
-    false,
-    'NeedsInput resume also disabled while hunting catalog URLs',
+    true,
   );
+  assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, onOffersPage: false }), false);
+  assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, onLoginPage: true }), false);
+  assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, autoStartConsumed: true }), false);
 });
 
 test('US Bank mode: capturing + login → needsInput; timeout/unavailable → failed', () => {

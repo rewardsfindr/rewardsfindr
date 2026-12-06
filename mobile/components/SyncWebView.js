@@ -99,9 +99,10 @@ import {
   buildBofaOfferCaptureJs,
   buildBofaAuthCompatJs,
   buildBofaOffersVisibleJs,
-  buildBofaCaptureWhenReadyJs,
+  buildBofaExpandThenReadJs,
   BOFA_CAPTURE_READY_TIMEOUT_MS,
   BOFA_CAPTURE_POLL_MS,
+  BOFA_EXPAND_MAX_CLICKS,
   BOFA_ANDROID_CHROME_USER_AGENT,
   shouldRedirectBofaToOffers,
 } from './sync/bofaSync.js';
@@ -1123,12 +1124,12 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   };
 
   /** Shared BoA start path for auto-start, Sync Offers, and Try again.
-   * Capture only on deals.merchant-rewards.com — never bankofamerica.com alone. */
+   * Capture only on /search catalog — Cap One-style Load More expand then read. */
   const startBofaCapture = () => {
     if (bank !== 'bofa') return;
     if (startingBofaRef.current || syncStartedRef.current) return;
     if (!onOffersPageRef.current || onLoginPageRef.current) {
-      console.log('[bofa-capture] refuse — not on merchant-rewards deals', {
+      console.log('[bofa-capture] refuse — not on merchant-rewards /search', {
         onOffersPage: onOffersPageRef.current,
         onLoginPage: onLoginPageRef.current,
       });
@@ -1140,7 +1141,11 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     enterCapturing();
     webViewRef.current?.injectJavaScript(buildBofaOfferCaptureJs());
     webViewRef.current?.injectJavaScript(
-      buildBofaCaptureWhenReadyJs(BOFA_CAPTURE_READY_TIMEOUT_MS, BOFA_CAPTURE_POLL_MS),
+      buildBofaExpandThenReadJs(
+        BOFA_CAPTURE_READY_TIMEOUT_MS,
+        BOFA_CAPTURE_POLL_MS,
+        BOFA_EXPAND_MAX_CLICKS,
+      ),
     );
     startingBofaRef.current = false;
   };
@@ -2627,10 +2632,19 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         return;
       }
 
+      if (data.type === 'BOFA_EXPAND_STATUS' && bank === 'bofa') {
+        console.log('[bofa-expand]', {
+          clicks: data.clicks,
+          stashBefore: data.stashBefore,
+          stashAfter: data.stashAfter,
+        });
+        return;
+      }
+
       if (data.type === 'BOFA_CAPTURE_UNAVAILABLE' && bank === 'bofa') {
         if (!syncStartedRef.current) return;
         failBofaCapture(
-          'Could not read Bank of America offers. Stay on the deals page and try again. Nothing was changed.'
+          'Could not read Bank of America offers. Stay on the /search deals catalog and try again. Nothing was changed.'
         );
         return;
       }

@@ -91,13 +91,15 @@ export const BANK_CONFIG = {
     // deals.merchant-rewards.com (often via new tab); SyncWebView containment
     // keeps that host in-sheet. Capture runs on the deals host only.
     url: 'https://secure.bankofamerica.com/auth/signon/#/login',
-    offersUrl: 'https://deals.merchant-rewards.com/hub/welcome-basket/',
+    // Full catalog search (welcome-basket is a public teaser ~17 only).
+    offersUrl: 'https://deals.merchant-rewards.com/search?exclude_activated_offers=true',
     label: 'Bank of America Offers',
     color: '#e31837',
     offersPaths: [
       'deals.merchant-rewards.com',
       'merchant-rewards.com',
-      'welcome-basket',
+      '/search',
+      'exclude_activated',
     ],
     loginPaths: [
       '/login',

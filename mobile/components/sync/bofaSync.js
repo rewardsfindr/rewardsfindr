@@ -138,7 +138,7 @@ const unwrapBofaPayloadSource = `function unwrapBofaPayload(parsed) {
 export const buildBofaOfferCaptureJs = () => `
   (function() {
     try {
-      if (window.__bofaOfferHookVersion === 1) return;
+      if (window.__bofaOfferHookVersion === 2) return;
       var stripBofaOffers = ${stripBofaOffersSource};
       var unwrapBofaPayload = ${unwrapBofaPayloadSource};
 
@@ -202,6 +202,8 @@ export const buildBofaOfferCaptureJs = () => `
         }
         return value.indexOf('offer') !== -1
           || value.indexOf('welcome-basket') !== -1
+          || value.indexOf('/search') !== -1
+          || value.indexOf('exclude_activated') !== -1
           || value.indexOf('hub') !== -1
           || value.indexOf('deal') !== -1;
       }
@@ -286,7 +288,7 @@ export const buildBofaOfferCaptureJs = () => `
           });
         };
       }
-      window.__bofaOfferHookVersion = 1;
+      window.__bofaOfferHookVersion = 2;
     } catch (e) {
       window.__bofaHookError = 'unreadable';
     }
@@ -297,7 +299,9 @@ export const buildBofaOfferCaptureJs = () => `
 // Secure AuthHub Sign In — marketing homepage often paints blank / hides the
 // SPA form in Android WebView; dogfood uses this URL for password login.
 export const BOFA_ENTRY_URL = 'https://secure.bankofamerica.com/auth/signon/#/login';
-export const BOFA_OFFERS_URL = 'https://deals.merchant-rewards.com/hub/welcome-basket/';
+// Full catalog (Rakesh 2026-12-06). welcome-basket is a public teaser (~17 only).
+export const BOFA_OFFERS_URL =
+  'https://deals.merchant-rewards.com/search?exclude_activated_offers=true';
 
 /**
  * Chrome Android UA without the WebView "; wv" marker. BoA AuthHub treats the
@@ -381,6 +385,13 @@ export function isBofaDealsUrl(url) {
     || value.includes('merchant-rewards.com');
 }
 
+/** Full search catalog (not welcome-basket teaser). Safe for auto-start / sync. */
+export function isBofaCatalogUrl(url) {
+  const value = String(url || '').toLowerCase();
+  if (!value || !isBofaDealsUrl(value)) return false;
+  return value.includes('/search');
+}
+
 /** True when the URL is a Bank of America sign-in / login shell. */
 export function isBofaLoginUrl(url) {
   const value = String(url || '').toLowerCase();
@@ -406,17 +417,18 @@ export function shouldRedirectBofaToOffers(url, { signedIn = false } = {}) {
   return value.includes('bankofamerica.com');
 }
 
-// Page probe: deals surface vs BoA sign-in shell, plus honest signed-in chrome.
+// Page probe: full /search catalog vs teaser vs BoA sign-in shell.
 export const buildBofaOffersVisibleJs = () => `
   (function() {
     try {
       var href = String((window.location && window.location.href) || '').toLowerCase();
       var host = String((window.location && window.location.hostname) || '').toLowerCase();
       var text = document.body ? (document.body.innerText || '') : '';
-      var onOffers = host.indexOf('deals.merchant-rewards.com') !== -1
-        || host.indexOf('merchant-rewards.com') !== -1
-        || href.indexOf('welcome-basket') !== -1;
-      var onLoginForm = !onOffers && (
+      var onDealsHost = host.indexOf('deals.merchant-rewards.com') !== -1
+        || host.indexOf('merchant-rewards.com') !== -1;
+      // Gate sync/auto-start to the full search catalog only — not welcome-basket.
+      var onOffers = onDealsHost && href.indexOf('/search') !== -1;
+      var onLoginForm = !onDealsHost && (
         href.indexOf('/login') !== -1
         || href.indexOf('/sign-in') !== -1
         || href.indexOf('/signin') !== -1
@@ -427,7 +439,7 @@ export const buildBofaOffersVisibleJs = () => `
       var signedIn = (/log\\s*out/i.test(text) || /sign\\s*off/i.test(text) || /sign\\s*out/i.test(text))
         && !onLoginForm;
       // Deals host without a login prompt ≈ session ok for capture.
-      if (!signedIn && onOffers && !onLoginForm) signedIn = true;
+      if (!signedIn && onDealsHost && !onLoginForm) signedIn = true;
       if (window.ReactNativeWebView) {
         window.ReactNativeWebView.postMessage(JSON.stringify({
           type: 'BOFA_PAGE_STATE',
@@ -447,8 +459,9 @@ export const buildBofaOffersVisibleJs = () => `
   true;
 `;
 
-export const BOFA_CAPTURE_READY_TIMEOUT_MS = 2800;
-export const BOFA_CAPTURE_POLL_MS = 120;
+export const BOFA_CAPTURE_READY_TIMEOUT_MS = 8000;
+export const BOFA_CAPTURE_POLL_MS = 150;
+export const BOFA_EXPAND_MAX_CLICKS = 80;
 
 const bofaCaptureBodySource = `
       var stripBofaOffers = ${stripBofaOffersSource};
@@ -574,6 +587,140 @@ export const buildBofaCaptureWhenReadyJs = (
           return;
         }
         await new Promise(function(resolve) { setTimeout(resolve, ${intervalMs}); });
+      }
+      if (bofaCaptureReady()) {
+        runBofaCapture();
+        return;
+      }
+      window.ReactNativeWebView.postMessage(JSON.stringify({
+        type: 'BOFA_CAPTURE_UNAVAILABLE',
+      }));
+    } catch (e) {
+      window.ReactNativeWebView.postMessage(JSON.stringify({
+        type: 'BOFA_CAPTURE_UNAVAILABLE',
+      }));
+    }
+  })();
+  true;
+`;
+
+// Cap One pattern: click Load More / View More until gone; XHR hook merges pages.
+export const buildBofaExpandOffersJs = (maxClicks = BOFA_EXPAND_MAX_CLICKS) => `
+  (function() {
+    var MAX_CLICKS = ${maxClicks};
+    function sleep(ms) {
+      return new Promise(function(resolve) { setTimeout(resolve, ${'ms'}); });
+    }
+    function findMoreButton() {
+      var nodes = document.querySelectorAll('button, a, [role="button"], div, span');
+      for (var i = 0; i < nodes.length; i++) {
+        var el = nodes[i];
+        var text = String(el.textContent || '').replace(/\\s+/g, ' ').trim();
+        var label = String(el.getAttribute('aria-label') || '').replace(/\\s+/g, ' ').trim();
+        var hay = text || label;
+        if (/^(view|load)\\s*more(\\s+(offers|results|deals))?$/i.test(hay)) return el;
+        if (/^(view|load)\\s*more(\\s+(offers|results|deals))?$/i.test(label)) return el;
+      }
+      return null;
+    }
+    function clickLikeBookmarklet(el) {
+      if (!el) return;
+      try {
+        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      } catch (e) {}
+      var clicked = false;
+      try {
+        for (var key in el) {
+          if (!key || key.indexOf('__react') !== 0) continue;
+          var props = el[key];
+          var handler = props && (props.onClick
+            || (props.memoizedProps && props.memoizedProps.onClick));
+          if (typeof handler === 'function') {
+            handler({ preventDefault: function() {}, stopPropagation: function() {} });
+            clicked = true;
+            break;
+          }
+        }
+      } catch (e) {}
+      if (!clicked) {
+        try { el.click(); } catch (e) {}
+      }
+    }
+    function stashCount() {
+      return (window.__bofaLastOffers && window.__bofaLastOffers.offers
+        && window.__bofaLastOffers.offers.length) || 0;
+    }
+    async function expand() {
+      var clicks = 0;
+      var before = stashCount();
+      var stagnant = 0;
+      while (clicks < MAX_CLICKS) {
+        try { window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
+        var button = findMoreButton();
+        if (!button) break;
+        clicks += 1;
+        var countBeforeClick = stashCount();
+        try { button.scrollIntoView({ block: 'center' }); } catch (e) {}
+        await sleep(400);
+        clickLikeBookmarklet(button);
+        var waited = 0;
+        while (waited < 16) {
+          await sleep(350);
+          waited += 1;
+          if (stashCount() > countBeforeClick) break;
+          if (findMoreButton() && findMoreButton() !== button) break;
+        }
+        if (stashCount() <= countBeforeClick) {
+          stagnant += 1;
+          if (stagnant >= 3 && !findMoreButton()) break;
+          if (stagnant >= 6) break;
+        } else {
+          stagnant = 0;
+        }
+      }
+      var after = stashCount();
+      try {
+        if (window.ReactNativeWebView) {
+          window.ReactNativeWebView.postMessage(JSON.stringify({
+            type: 'BOFA_EXPAND_STATUS',
+            clicks: clicks,
+            stashBefore: before,
+            stashAfter: after,
+          }));
+        }
+      } catch (e) {}
+      return clicks;
+    }
+    window.__bofaExpandOffers = expand;
+  })();
+  true;
+`;
+
+// Wait for first stash page, expand Load More / View More, then post merged BOFA_OFFERS.
+export const buildBofaExpandThenReadJs = (
+  timeoutMs = BOFA_CAPTURE_READY_TIMEOUT_MS,
+  intervalMs = BOFA_CAPTURE_POLL_MS,
+  maxClicks = BOFA_EXPAND_MAX_CLICKS,
+) => `
+  (async function() {
+    try {
+      ${bofaCaptureBodySource}
+      if (!onDealsHost()) {
+        window.ReactNativeWebView.postMessage(JSON.stringify({
+          type: 'BOFA_CAPTURE_UNAVAILABLE',
+        }));
+        return;
+      }
+      var started = Date.now();
+      while (Date.now() - started < ${timeoutMs}) {
+        if (bofaCaptureReady()) break;
+        await new Promise(function(resolve) { setTimeout(resolve, ${intervalMs}); });
+      }
+      ${buildBofaExpandOffersJs(maxClicks)}
+      var expand = window.__bofaExpandOffers;
+      if (typeof expand === 'function') {
+        try { await expand(); } catch (e) {}
       }
       if (bofaCaptureReady()) {
         runBofaCapture();
