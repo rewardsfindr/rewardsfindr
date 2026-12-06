@@ -11,6 +11,8 @@ import {
   shouldAutoStartWells,
   shouldAutoStartCiti,
   shouldAutoStartUsBank,
+  shouldAutoStartBofa,
+  BOFA_AUTO_START_ENABLED,
   shouldAutoStartAmex,
   nextSyncMode,
   isPartialAbort,
@@ -428,6 +430,30 @@ test('non-US-Bank banks never pass shouldAutoStartUsBank', () => {
   for (const bank of ['chase', 'amex', 'citi', 'wells_fargo', 'capital_one']) {
     assert.equal(shouldAutoStartUsBank({ ...usBankReadyGate, bank }), false);
   }
+});
+
+const bofaReadyGate = {
+  bank: 'bofa',
+  syncMode: SYNC_MODES.AUTH,
+  onOffersPage: true,
+  onLoginPage: false,
+  syncStarted: false,
+  autoStartConsumed: false,
+  visible: true,
+};
+
+test('BoA auto-start flag is off during catalog hunt (sheet must stay open)', () => {
+  assert.equal(BOFA_AUTO_START_ENABLED, false);
+  assert.equal(shouldAutoStartBofa(bofaReadyGate), false);
+  assert.equal(
+    shouldAutoStartBofa({
+      ...bofaReadyGate,
+      syncMode: SYNC_MODES.NEEDS_INPUT,
+      autoStartConsumed: true,
+    }),
+    false,
+    'NeedsInput resume also disabled while hunting catalog URLs',
+  );
 });
 
 test('US Bank mode: capturing + login → needsInput; timeout/unavailable → failed', () => {

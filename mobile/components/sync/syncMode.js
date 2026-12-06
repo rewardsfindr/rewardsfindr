@@ -207,10 +207,19 @@ export function shouldAutoStartUsBank({
 }
 
 /**
+ * TEMP (dogfood catalog hunt): skip BoA auto-start / NeedsInput resume so the
+ * merchant-rewards sheet stays open for Online/In-store Network discovery.
+ * Manual Sync Offers / Try again still call startBofaCapture.
+ * Flip back to true after Studio confirms full-catalog URLs (~869 + ~283).
+ */
+export const BOFA_AUTO_START_ENABLED = false;
+
+/**
  * Bank of America auto-start / resume gate. Requires the merchant-rewards
  * deals surface (onOffersPage / BOFA_ON_OFFERS) — never bankofamerica.com alone.
  * First start: syncMode === auth and !autoStartConsumed.
  * Resume: syncMode === needsInput (consumed flag ignored).
+ * When BOFA_AUTO_START_ENABLED is false, always returns false (sheet stays open).
  */
 export function shouldAutoStartBofa({
   bank,
@@ -221,6 +230,7 @@ export function shouldAutoStartBofa({
   autoStartConsumed,
   visible = true,
 } = {}) {
+  if (!BOFA_AUTO_START_ENABLED) return false;
   if (!visible) return false;
   if (bank !== 'bofa') return false;
   if (syncStarted) return false;

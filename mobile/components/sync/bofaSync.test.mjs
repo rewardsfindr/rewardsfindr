@@ -327,3 +327,12 @@ test('capture-when-ready poll constants and script are wired', () => {
   assert.match(js, /BOFA_CAPTURE_UNAVAILABLE/);
   assert.match(js, /merchant-rewards/);
 });
+
+test('SyncWebView still wires BoA auto-start gate (flag off keeps sheet open for catalog hunt)', () => {
+  const syncSource = readRepoFile('..', 'SyncWebView.js');
+  assert.match(syncSource, /shouldAutoStartBofa/);
+  assert.match(syncSource, /\[bofa-auto-start\]/);
+  const modeSource = readRepoFile('.', 'syncMode.js');
+  assert.match(modeSource, /BOFA_AUTO_START_ENABLED\s*=\s*false/);
+  assert.match(modeSource, /if\s*\(\s*!BOFA_AUTO_START_ENABLED\s*\)\s*return\s+false/);
+});
