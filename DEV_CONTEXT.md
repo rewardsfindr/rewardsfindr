@@ -170,7 +170,7 @@ EXPO_PUBLIC_GOOGLE_CLIENT_ID
 ```
 
 **Native Google / Firebase config (not committed):**
-- Local: copy real `google-services.json` from Firebase Console into `mobile/` (gitignored). Template: `mobile/google-services.json.example`.
+- Local: keep a real `google-services.json` on disk under `mobile/` (gitignored — never `git add` / push). Template: `mobile/google-services.json.example`. Untracking removes it from git only; checkout/merge of that deletion can still wipe a matching working copy — back up before pull (`copy mobile\google-services.json $env:USERPROFILE\google-services.json.bak`) and restore after.
 - EAS: upload the real file as secret env `GOOGLE_SERVICES_JSON` (type file) for `development` / `preview` / `production`. `eas.json` sets `environment` on each profile; `app.config.js` wires `android.googleServicesFile` from that path (fallback `./google-services.json`).
 - Optional iOS: `GOOGLE_SERVICES_PLIST` → `GoogleService-Info.plist` (also gitignored).
 - Rotate any key that was ever committed in GitHub history; restrict Android keys to package + SHA-1. History purge needs force-push — do not do that casually.
