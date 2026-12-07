@@ -165,11 +165,24 @@ class FakeXHR {
   }
 }
 
-function installHook(locationHost = 'capitaloneoffers.com') {
+function okFetchResponse(body, status = 200) {
+  const text = typeof body === 'string' ? body : JSON.stringify(body);
+  const response = {
+    ok: status >= 200 && status < 300,
+    status,
+    clone() { return okFetchResponse(text, status); },
+    text: async () => text,
+    json: async () => JSON.parse(text),
+  };
+  return response;
+}
+
+function installHook(locationHost = 'capitaloneoffers.com', { fetchImpl } = {}) {
   const messages = [];
   const window = {
     location: { hostname: locationHost, href: `https://${locationHost}/feed` },
     XMLHttpRequest: FakeXHR,
+    fetch: fetchImpl || (async () => okFetchResponse({ cursor: '', data: [] }, 500)),
     ReactNativeWebView: {
       postMessage(raw) { messages.push(JSON.parse(raw)); },
     },
@@ -610,18 +623,94 @@ test('relative feed URLs are ignored off the capitaloneoffers host', () => {
   assert.equal(readOffers(window, messages).type, 'CAPONE_CAPTURE_UNAVAILABLE');
 });
 
-test('SyncWebView Cap One sync expands View More then reads the merged stash', () => {
+test('SyncWebView Cap One sync paces feed cursor pages then reads the merged stash', () => {
   const syncSource = readRepoFile('..', 'SyncWebView.js');
   assert.match(syncSource, /buildCapitalOneSyncReadOrReloadJs/);
   assert.match(syncSource, /buildCapitalOneExpandThenReadJs/);
   assert.match(buildCapitalOneExpandThenReadJs(), /__capOneExpandOffers/);
   assert.match(buildCapitalOneSyncReadOrReloadJs(), /__capOneReloadForSync/);
   assert.match(buildCapitalOneSyncReadOrReloadJs(), /location\.reload/);
-  assert.match(buildCapitalOneOfferCaptureJs(), /__capOneOfferHookVersion === 5/);
+  assert.match(buildCapitalOneOfferCaptureJs(), /__capOneOfferHookVersion === 6/);
   assert.match(buildCapitalOneOfferCaptureJs(), /mergeOfferPages/);
-  assert.match(buildCapitalOneExpandOffersJs(), /view\\s\*more/);
-  assert.match(buildCapitalOneExpandOffersJs(), /feed-tile-/);
+  assert.match(buildCapitalOneOfferCaptureJs(), /__capOneLastFeedUrl/);
+  assert.match(buildCapitalOneOfferCaptureJs(), /__capOneLastCursor/);
+  const expandJs = buildCapitalOneExpandOffersJs();
+  assert.match(expandJs, /searchParams\.set\('cursor'/);
+  assert.match(expandJs, /credentials:\s*'include'/);
+  assert.match(expandJs, /PAGE_DELAY_MS/);
+  assert.match(expandJs, /status === 429/);
+  assert.equal(/view\\s\*more/i.test(expandJs), false);
+  assert.equal(/MAX_CLICKS/.test(expandJs), false);
+  assert.match(expandJs, /feed-tile-/);
   assert.match(buildCapitalOneDetectCardsJs(), /CAPONE_CARDS/);
+});
+
+test('hook records last feed URL and response cursor from Cap One list XHR', () => {
+  const { window } = installHook();
+  const xhr = new window.XMLHttpRequest();
+  xhr.open('GET', FEED_LIST_URL);
+  xhr.responseText = JSON.stringify(loadFixture());
+  xhr.send();
+  assert.equal(window.__capOneLastFeedUrl, FEED_LIST_URL);
+  assert.equal(String(window.__capOneLastCursor || '').length > 0, true);
+  assert.equal(window.__capOneLastFeedStatus, 200);
+});
+
+test('paced expand GETs observed /feed url with cursor and merges without wiping on 429', async () => {
+  const page2 = {
+    cursor: 'PAGE-2-CURSOR',
+    data: [
+      {
+        merchantTLD: 'nike.com',
+        merchantDisplayName: 'Nike',
+        type: 'Standard',
+        id: '<REDACTED_SESSION_BOUND_TILE_ID>',
+        text: 'Online',
+        buttonText: 'Up to 10X miles',
+        offerSources: ['affiliate'],
+      },
+    ],
+  };
+  let fetchUrls = [];
+  let hits = 0;
+  const { window, messages } = installHook('capitaloneoffers.com', {
+    fetchImpl: async (url) => {
+      fetchUrls.push(String(url));
+      hits += 1;
+      if (hits === 1) return okFetchResponse(page2, 200);
+      return okFetchResponse({ cursor: 'x', data: [] }, 429);
+    },
+  });
+
+  const first = new window.XMLHttpRequest();
+  first.open('GET', FEED_LIST_URL);
+  first.responseText = JSON.stringify(loadFixture());
+  first.send();
+  const before = window.__capOneLastOffers.offers.length;
+  assert.ok(before >= 5);
+
+  // Speed up sleeps in the expand script for the unit test.
+  const expandSource = buildCapitalOneExpandOffersJs()
+    .replace(/var PAGE_DELAY_MS = 1500;/, 'var PAGE_DELAY_MS = 0;')
+    .replace(/var RATE_LIMIT_BASE_MS = 4000;/, 'var RATE_LIMIT_BASE_MS = 0;')
+    .replace(/var RATE_LIMIT_MAX_MS = 20000;/, 'var RATE_LIMIT_MAX_MS = 0;')
+    .replace(/var FIRST_PAGE_WAIT_TICKS = 24;/, 'var FIRST_PAGE_WAIT_TICKS = 0;')
+    .replace(/var MAX_429 = 4;/, 'var MAX_429 = 1;');
+  new Function('window', 'document', expandSource)(window, {
+    querySelectorAll: () => [],
+  });
+
+  const pages = await window.__capOneExpandOffers();
+  assert.ok(pages >= 1);
+  assert.ok(fetchUrls.some((u) => /cursor=/.test(u)));
+  assert.ok(window.__capOneLastOffers.offers.some((o) => o.merchantName === 'Nike'));
+  assert.ok(window.__capOneLastOffers.offers.length > before);
+
+  // A later 429 must not clear the merged stash.
+  assert.ok(window.__capOneLastOffers.offers.length >= before + 1);
+  const status = messages.find((m) => m.type === 'CAPONE_EXPAND_STATUS');
+  assert.equal(status.type, 'CAPONE_EXPAND_STATUS');
+  assert.ok((status.pages ?? status.clicks) >= 1);
 });
 
 test('SyncWebView Cap One Sync Offers arms syncStarted before expand/read inject', () => {

@@ -2,9 +2,11 @@
 // CAPITAL ONE SYNC — JS injection strings
 //
 // Offers feed on capitaloneoffers.com loads { cursor, data[] }.
-// The hook stores offer fields only from the page's natural feed
-// response. Sync reads the stash — it does not issue a new list GET,
-// poll, or page the cursor. Activate APIs are never called.
+// The hook stores offer fields from the page's natural /feed/<token>
+// response (stash-first). Sync then paces same-origin GETs to that
+// observed list URL with Cap One's own `cursor` query param — no
+// "View More" click spam. Empty / 429 never wipes a good stash.
+// Activate APIs are never called.
 // ─────────────────────────────────────────────
 
 const stripCapitalOneOffersSource = `function stripCapitalOneOffers(parsed) {
@@ -148,11 +150,12 @@ const unwrapCapitalOnePayloadSource = `function unwrapCapitalOnePayload(parsed) 
 
 // Installed before the offers page runs. A matching feed response is
 // reduced to offer fields. The raw response never leaves the page.
-// Never issues a list GET of its own — only watches the page's traffic.
+// Watches Cap One's own /feed/<token> traffic and records the last list
+// URL + response cursor so Sync can pace authenticated cursor pages.
 export const buildCapitalOneOfferCaptureJs = () => `
   (function() {
     try {
-      if (window.__capOneOfferHookVersion === 5) return;
+      if (window.__capOneOfferHookVersion === 6) return;
       var stripCapitalOneOffers = ${stripCapitalOneOffersSource};
       var unwrapCapitalOnePayload = ${unwrapCapitalOnePayloadSource};
 
@@ -184,13 +187,16 @@ export const buildCapitalOneOfferCaptureJs = () => `
           return;
         }
         // Never stash/wipe on empty (rate-limit silent). Merge later
-        // non-empty "View More" / cursor pages by bankOfferId.
+        // non-empty cursor pages by bankOfferId.
         if (!Array.isArray(stripped.offers) || stripped.offers.length === 0) {
           if (!(window.__capOneLastOffers && window.__capOneLastOffers.offers
               && window.__capOneLastOffers.offers.length > 0)) {
             window.__capOneHookError = 'empty';
           }
           return;
+        }
+        if (unwrapped && unwrapped.cursor != null && String(unwrapped.cursor).trim() !== '') {
+          window.__capOneLastCursor = String(unwrapped.cursor);
         }
         if (window.__capOneLastOffers && Array.isArray(window.__capOneLastOffers.offers)
             && window.__capOneLastOffers.offers.length > 0) {
@@ -249,9 +255,19 @@ export const buildCapitalOneOfferCaptureJs = () => `
         }
       }
 
+      function noteFeedRequest(url, status) {
+        try { window.__capOneLastFeedStatus = status; } catch (e) {}
+        if (status === 429) return;
+        if (status < 200 || status >= 300) return;
+        try {
+          if (url) window.__capOneLastFeedUrl = String(url);
+        } catch (e) {}
+      }
+
       function watchSend(xhr, url) {
         if (!watchUrl(url)) return;
         xhr.addEventListener('load', function() {
+          noteFeedRequest(url, xhr.status);
           if (xhr.status < 200 || xhr.status >= 300) return;
           maybeRemember(xhr.responseText, true, url);
         });
@@ -304,7 +320,8 @@ export const buildCapitalOneOfferCaptureJs = () => `
           var pending = origFetch.apply(window, arguments);
           if (!watchUrl(url)) return pending;
           return pending.then(function(response) {
-            if (response.ok) {
+            try { noteFeedRequest(url, response && response.status); } catch (e) {}
+            if (response && response.ok) {
               response.clone().text().then(function(text) {
                 maybeRemember(text, true, url);
               });
@@ -313,7 +330,7 @@ export const buildCapitalOneOfferCaptureJs = () => `
           });
         };
       }
-      window.__capOneOfferHookVersion = 5;
+      window.__capOneOfferHookVersion = 6;
     } catch (e) {
       window.__capOneHookError = 'unreadable';
     }
@@ -321,46 +338,44 @@ export const buildCapitalOneOfferCaptureJs = () => `
   true;
 `;
 
-// Click "View More Offers" until gone (bookmarklet-style). Also scrape visible
-// feed-tile DOM into the stash so pages that never re-hit /feed/<token> still count.
+// Pace authenticated GETs to Cap One's own /feed/<token> list URL using the
+// response `cursor` as the next `cursor` query param. No View More click spam.
+// Empty / 429 stop paging and keep any good stash. Light DOM scrape once at end.
 export const buildCapitalOneExpandOffersJs = () => `
   (function() {
-    var MAX_CLICKS = 60;
+    var MAX_PAGES = 40;
+    var PAGE_DELAY_MS = 1500;
+    var RATE_LIMIT_BASE_MS = 4000;
+    var RATE_LIMIT_MAX_MS = 20000;
+    var MAX_429 = 4;
+    var FIRST_PAGE_WAIT_TICKS = 24;
+
     function sleep(ms) {
       return new Promise(function(resolve) { setTimeout(resolve, ms); });
     }
-    function findMoreButton() {
-      var nodes = document.querySelectorAll('button, a, [role="button"], div, span');
-      for (var i = 0; i < nodes.length; i++) {
-        var text = String(nodes[i].textContent || '').replace(/\\s+/g, ' ').trim();
-        if (/^view\\s*more(\\s+offers)?$/i.test(text)) return nodes[i];
-      }
-      return null;
+
+    function stashCount() {
+      return (window.__capOneLastOffers && window.__capOneLastOffers.offers
+        && window.__capOneLastOffers.offers.length) || 0;
     }
-    function clickLikeBookmarklet(el) {
-      if (!el) return;
+
+    function withCursor(url, cursor) {
+      var raw = String(url || '');
+      var next = String(cursor || '');
+      if (!raw || !next) return raw;
       try {
-        el.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
-        el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
-      } catch (e) {}
-      var clicked = false;
-      try {
-        for (var key in el) {
-          if (!key || key.indexOf('__react') !== 0) continue;
-          var props = el[key];
-          var handler = props && (props.onClick
-            || (props.memoizedProps && props.memoizedProps.onClick));
-          if (typeof handler === 'function') {
-            handler({ preventDefault: function() {}, stopPropagation: function() {} });
-            clicked = true;
-            break;
-          }
-        }
-      } catch (e) {}
-      if (!clicked) {
-        try { el.click(); } catch (e) {}
+        var absolute = raw.indexOf('http://') === 0 || raw.indexOf('https://') === 0;
+        var parsed = absolute ? new URL(raw) : new URL(raw, window.location.href);
+        parsed.searchParams.set('cursor', next);
+        if (absolute) return parsed.toString();
+        return parsed.pathname + parsed.search + (parsed.hash || '');
+      } catch (e) {
+        var stripped = raw.replace(/([?&])cursor=[^&]*/i, '$1').replace(/[?&]$/, '');
+        var join = stripped.indexOf('?') === -1 ? '?' : '&';
+        return stripped + join + 'cursor=' + encodeURIComponent(next);
       }
     }
+
     function scrapeDomOffers() {
       var tiles = document.querySelectorAll('div[data-testid^="feed-tile-"]');
       var offers = [];
@@ -422,6 +437,7 @@ export const buildCapitalOneExpandOffersJs = () => `
       }
       return { offers: offers };
     }
+
     function mergeDomIntoStash() {
       var scraped = scrapeDomOffers();
       if (!scraped.offers.length) return scraped.offers.length;
@@ -446,45 +462,88 @@ export const buildCapitalOneExpandOffersJs = () => `
       window.__capOneLastOffers = { offers: out };
       return out.length;
     }
-    async function expand() {
-      var clicks = 0;
-      var before = (window.__capOneLastOffers && window.__capOneLastOffers.offers
-        && window.__capOneLastOffers.offers.length) || 0;
-      while (clicks < MAX_CLICKS) {
-        try { window.scrollTo(0, document.body.scrollHeight); } catch (e) {}
-        mergeDomIntoStash();
-        var button = findMoreButton();
-        if (!button) break;
-        clicks += 1;
-        try { button.scrollIntoView({ block: 'center' }); } catch (e) {}
-        await sleep(500);
-        clickLikeBookmarklet(button);
-        var waited = 0;
-        while (waited < 12) {
-          await sleep(350);
-          waited += 1;
-          mergeDomIntoStash();
-          if (findMoreButton()) break;
-        }
+
+    async function pageFeed() {
+      var pages = 0;
+      var rateLimits = 0;
+      var before = stashCount();
+      var seenCursors = {};
+
+      // Soft wait for the page's natural first /feed/<token> hit (stash-first).
+      var waited = 0;
+      while (waited < FIRST_PAGE_WAIT_TICKS
+          && (!window.__capOneLastFeedUrl || !window.__capOneLastCursor || stashCount() === 0)) {
+        await sleep(250);
+        waited += 1;
       }
-      mergeDomIntoStash();
-      var after = (window.__capOneLastOffers && window.__capOneLastOffers.offers
-        && window.__capOneLastOffers.offers.length) || 0;
+
+      while (pages < MAX_PAGES) {
+        var cursor = window.__capOneLastCursor ? String(window.__capOneLastCursor) : '';
+        var baseUrl = window.__capOneLastFeedUrl ? String(window.__capOneLastFeedUrl) : '';
+        if (!baseUrl || !cursor) break;
+        if (seenCursors[cursor]) break;
+        seenCursors[cursor] = 1;
+
+        var nextUrl = withCursor(baseUrl, cursor);
+        if (!nextUrl) break;
+
+        await sleep(PAGE_DELAY_MS);
+        var countBefore = stashCount();
+        var resp = null;
+        try {
+          // Always window.fetch so the offer hook (and WebView cookies) apply.
+          resp = await window.fetch(nextUrl, {
+            credentials: 'include',
+            headers: { Accept: 'application/json' },
+          });
+        } catch (e) {
+          break;
+        }
+
+        if (resp && resp.status === 429) {
+          rateLimits += 1;
+          if (rateLimits > MAX_429) break;
+          var backoff = Math.min(RATE_LIMIT_MAX_MS, RATE_LIMIT_BASE_MS * rateLimits);
+          await sleep(backoff);
+          try { delete seenCursors[cursor]; } catch (e) {}
+          continue;
+        }
+
+        if (!resp || !resp.ok) break;
+
+        // Hooked fetch merges into __capOneLastOffers; give remember a tick.
+        await sleep(80);
+        pages += 1;
+        rateLimits = 0;
+
+        if (stashCount() <= countBefore) break;
+        var nextCursor = window.__capOneLastCursor ? String(window.__capOneLastCursor) : '';
+        if (!nextCursor || nextCursor === cursor) break;
+      }
+
+      // One DOM pass only — never click View More in a loop.
+      try { mergeDomIntoStash(); } catch (e) {}
+
+      var after = stashCount();
       try {
         if (window.ReactNativeWebView) {
           window.ReactNativeWebView.postMessage(JSON.stringify({
             type: 'CAPONE_EXPAND_STATUS',
-            clicks: clicks,
+            clicks: pages,
+            pages: pages,
+            rateLimits: rateLimits,
             stashBefore: before,
             stashAfter: after,
             domTiles: document.querySelectorAll('div[data-testid^="feed-tile-"]').length,
           }));
         }
       } catch (e) {}
-      return clicks;
+      return pages;
     }
-    window.__capOneExpandOffers = expand;
+
+    window.__capOneExpandOffers = pageFeed;
     window.__capOneScrapeDomOffers = scrapeDomOffers;
+    window.__capOneWithCursor = withCursor;
   })();
   true;
 `;
@@ -535,7 +594,7 @@ export const buildCapitalOneDetectCardsJs = () => `
   true;
 `;
 
-// Expand View More, then post CAPONE_OFFERS from the merged stash.
+// Pace cursor pages, then post CAPONE_OFFERS from the merged stash.
 export const buildCapitalOneExpandThenReadJs = () => `
   (function() {
     try {
@@ -557,9 +616,9 @@ export const buildCapitalOneExpandThenReadJs = () => `
   true;
 `;
 
-// Sync press helper: expand+read if stash already warm; otherwise soft-reload
-// once (sessionStorage flag survives the reload) so the first feed XHR can be
-// caught after Cloudflare. loadEnd then runs expand+read.
+// Sync press helper: paced cursor page+read if stash already warm; otherwise
+// soft-reload once (sessionStorage flag survives the reload) so the first
+// feed XHR can be caught after Cloudflare. loadEnd then pages+reads.
 export const buildCapitalOneSyncReadOrReloadJs = () => `
   (function() {
     try {

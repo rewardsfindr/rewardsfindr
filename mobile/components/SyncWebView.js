@@ -940,8 +940,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         webViewRef.current?.injectJavaScript(buildCapitalOneOffersVisibleJs());
         webViewRef.current?.injectJavaScript(buildCapitalOneDetectCardsJs());
       }, 800);
-      // After Sync's soft-reload, wait for the first feed XHR, then click
-      // "View More Offers" (merging each page) and read the stash.
+      // After Sync's soft-reload, wait for the first feed XHR, then pace
+      // authenticated /feed/<token>?cursor= pages and read the stash.
       if (syncStartedRef.current) {
         setTimeout(() => {
           if (!syncStartedRef.current) return;
@@ -2476,7 +2476,12 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       }
 
       if (data.type === 'CAPONE_EXPAND_STATUS' && bank === 'capital_one') {
-        console.log('[CapOne] expand', data.clicks, 'stash', data.stashBefore, '->', data.stashAfter, 'dom', data.domTiles);
+        console.log(
+          '[CapOne] expand pages', data.pages ?? data.clicks,
+          'stash', data.stashBefore, '->', data.stashAfter,
+          'dom', data.domTiles,
+          '429s', data.rateLimits ?? 0,
+        );
         return;
       }
 
