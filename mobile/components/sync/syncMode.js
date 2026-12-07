@@ -207,8 +207,7 @@ export function shouldAutoStartUsBank({
 }
 
 /**
- * Manual path first: Rakesh taps Sync Offers on /search. Auto-start later
- * once SSO can mint a merchant-rewards token without INTENT.
+ * Sync Offers stays a manual tap even when post-login SSO auto-nav is on.
  * When true, only /search catalog (buildBofaOffersVisibleJs) may auto-start —
  * welcome-basket never sets onOffers.
  */

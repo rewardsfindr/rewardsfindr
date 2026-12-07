@@ -1108,11 +1108,11 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
-  /** BoA: AuthHub → public mobile brain SSO (gated; manual path leaves sheet alone). */
+  /** BoA: AuthHub → public mobile brain SSO (gated by BOFA_AUTO_NAV_ENABLED). */
   const goToBofaSso = ({ advance = false } = {}) => {
     if (bank !== 'bofa') return;
     if (!BOFA_AUTO_NAV_ENABLED) {
-      console.log('[bofa-sso] auto-nav off — manual Sign In → navigate → Sync');
+      console.log('[bofa-sso] auto-nav off — Sign In → navigate → Sync');
       return;
     }
     if (offersRedirectRef.current || syncStartedRef.current) return;
@@ -1130,11 +1130,11 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
-  /** BoA: hop hub/teaser → /search (gated; manual path: user opens /search). */
+  /** BoA: hop hub/teaser → /search after SSO (gated by BOFA_AUTO_NAV_ENABLED). */
   const goToBofaCatalog = () => {
     if (bank !== 'bofa') return;
     if (!BOFA_AUTO_NAV_ENABLED) {
-      console.log('[bofa-catalog] auto-nav off — wait for manual /search');
+      console.log('[bofa-catalog] auto-nav off — wait for /search');
       return;
     }
     if (bofaCatalogRedirectRef.current || syncStartedRef.current) return;

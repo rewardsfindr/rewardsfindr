@@ -299,9 +299,9 @@ export const buildBofaOfferCaptureJs = () => `
 // Secure AuthHub Sign In — marketing homepage often paints blank / hides the
 // SPA form in Android WebView; dogfood uses this URL for password login.
 export const BOFA_ENTRY_URL = 'https://secure.bankofamerica.com/auth/signon/#/login';
-// Manual dogfood path (2026-12-06): AuthHub Sign In → Rakesh navigates → Sync Offers.
-// Auto goToOffers / brain SSO / INTENT is off until a WebView-safe token path exists.
-export const BOFA_AUTO_NAV_ENABLED = false;
+// Post-login SSO re-enabled (2026-12-06 night): AuthHub → public mobile brain SSO →
+// catalog hop. Sync Offers stays manual (BOFA_AUTO_START_ENABLED=false).
+export const BOFA_AUTO_NAV_ENABLED = true;
 // Post-AuthHub SSO — public mobile brain path (Studio/Cap One-style channel=mobile).
 // Private `…/brain/redirect.go?target=deals_newest` → accounts-home?msgId=ao_default_error
 // in SyncWebView (shots 118–119). Bare /search → promotions (no token). Kept for later.
