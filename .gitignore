@@ -54,6 +54,15 @@ mobile/ios/
 *.key
 *.mobileprovision
 *.orig.*
-# NOTE: google-services.json and GoogleService-Info.plist are intentionally tracked.
-# They contain no secrets — OAuth client IDs are public identifiers.
-# Required by EAS Build to configure native Android/iOS Google Sign-In.
+# Firebase / Google native config — never commit live keys (api_key.current_key).
+# Use mobile/google-services.json.example as a template. Local: copy real file into
+# mobile/google-services.json. EAS: upload file env GOOGLE_SERVICES_JSON (secret).
+mobile/google-services.json
+**/google-services.json
+!mobile/google-services.json.example
+GoogleService-Info.plist
+**/GoogleService-Info.plist
+!**/GoogleService-Info.plist.example
+# Play Store submit service account (eas.json serviceAccountKeyPath) — never commit
+mobile/google-services-key.json
+**/google-services-key.json

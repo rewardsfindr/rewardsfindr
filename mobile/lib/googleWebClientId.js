@@ -1,9 +1,10 @@
 // Resolve the Google OAuth web client id for native Google Sign-In.
 // Order: EXPO_PUBLIC_GOOGLE_CLIENT_ID → app.config extra → committed
-// type-3 client from google-services.json (public in the APK).
+// type-3 web client id (public OAuth client id; also embedded in the APK).
 // Pure module (no expo-constants) so node:test can import it.
+// Live google-services.json (with api_key) is gitignored — see .example + EAS GOOGLE_SERVICES_JSON.
 
-/** Type-3 OAuth web client from mobile/google-services.json. */
+/** Type-3 OAuth web client id fallback when env/extra are unset. */
 export const GOOGLE_SERVICES_WEB_CLIENT_ID =
   '963869613685-7u94c53t5grma47e1qnt5b0hucfa3bi5.apps.googleusercontent.com';
 

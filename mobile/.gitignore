@@ -33,5 +33,10 @@ yarn-error.*
 .env.development
 .env.production
 
+# Firebase / Google native config (live api_key) — see google-services.json.example
+google-services.json
+GoogleService-Info.plist
+google-services-key.json
+
 # typescript
 *.tsbuildinfo

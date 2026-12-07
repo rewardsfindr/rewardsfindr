@@ -44,8 +44,10 @@ eas submit --platform ios      # submits to App Store Connect
 
 1. Run `eas init` to get your EAS project ID — paste into `app.json` → `extra.eas.projectId`
 2. Add your Apple Team ID, App Store Connect App ID to `eas.json`
-3. Add `google-services.json` (Android Firebase config) to `mobile/`
-4. Add `GoogleService-Info.plist` (iOS Firebase config) to `mobile/`
+3. **Android `google-services.json` (gitignored — do not commit live keys)**
+   - Local: download from Firebase Console → Project Settings → Android app, save as `mobile/google-services.json`. See `google-services.json.example`.
+   - EAS: create secret file env `GOOGLE_SERVICES_JSON` for development / preview / production and upload the real JSON (`eas env:create` or Expo dashboard). Build profiles set `environment` in `eas.json`.
+4. **iOS `GoogleService-Info.plist` (gitignored)** — local copy under `mobile/`, or EAS file env `GOOGLE_SERVICES_PLIST`.
 
 ## Shared Logic
 
