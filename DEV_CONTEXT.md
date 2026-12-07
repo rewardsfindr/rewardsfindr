@@ -4,7 +4,7 @@ Handoff updated Nov 14, 2026. The March sections below are historical. Start fro
 
 ## Where we left off (Nov 14, 2026)
 
-Offers for Chase and Amex are stored only on the phone, keyed by Firebase uid (`rewardsfindr_offers_v1_{uid}`). Sync does not store bank HTML, credentials, account ids, cookies, or session tokens. A failed or partial read must not wipe a card. `.cursor/agent-workflow.md` and `.cursor/agents/` may be committed. Do not commit lockfile noise, screenshots, `.env`, or line-ending-only `google-services.json`. Do not change `main` directly. Work on a branch, then open a PR. Merge only after `/reviewer` writes `Approved`. The reviewer checks the diff and the PR description against `.cursor/agents/review-guidelines.md`.
+Offers for Chase and Amex are stored only on the phone, keyed by Firebase uid (`rewardsfindr_offers_v1_{uid}`). Sync does not store bank HTML, credentials, account ids, cookies, or session tokens. A failed or partial read must not wipe a card. `.cursor/agent-workflow.md` and `.cursor/agents/` may be committed. Do not commit lockfile noise, screenshots, `.env`, or live `google-services.json` / `GoogleService-Info.plist` (they include `api_key`; use `mobile/google-services.json.example` + local copy or EAS file env `GOOGLE_SERVICES_JSON`). Do not change `main` directly. Work on a branch, then open a PR. Merge only after `/reviewer` writes `Approved`. The reviewer checks the diff and the PR description against `.cursor/agents/review-guidelines.md`.
 
 ### Chase (on main, PR #62)
 - Sync reads the `customer-offers` response. One complete response is one card. `partial === true` refuses the snapshot. FIGG and CDLX offer ids are both saved.
@@ -142,6 +142,8 @@ rewardsfindr/
 │   │   └── catalog/           ← On-device parsers / snapshot logic
 │   ├── shared/
 │   ├── .env.example
+│   ├── google-services.json.example  ← redacted template (no live api_key)
+│   ├── google-services.json ← gitignored; local or EAS GOOGLE_SERVICES_JSON
 │   ├── .env.development     ← gitignored, local only
 │   └── .env.production      ← gitignored, local only
 ├── docs/                   ← Ops notes (e.g. retire Cloud Run)
@@ -166,6 +168,12 @@ EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID
 EXPO_PUBLIC_FIREBASE_APP_ID
 EXPO_PUBLIC_GOOGLE_CLIENT_ID
 ```
+
+**Native Google / Firebase config (not committed):**
+- Local: keep a real `google-services.json` on disk under `mobile/` (gitignored — never `git add` / push). Template: `mobile/google-services.json.example`. Canonical backup outside the clone: `D:\RewardsFindr\secrets\google-services.json`. Untracking removes it from git only; checkout/merge of that deletion can still wipe a matching working copy — back up before pull (`copy mobile\google-services.json D:\RewardsFindr\secrets\google-services.json`) and restore after.
+- EAS: upload the real file as secret env `GOOGLE_SERVICES_JSON` (type file) for `development` / `preview` / `production`. `eas.json` sets `environment` on each profile; `app.config.js` wires `android.googleServicesFile` from that path (fallback `./google-services.json`).
+- Optional iOS: `GOOGLE_SERVICES_PLIST` → `GoogleService-Info.plist` (also gitignored).
+- Rotate any key that was ever committed in GitHub history; restrict Android keys to package + SHA-1. History purge needs force-push — do not do that casually.
 
 Normal product use does **not** need a RewardsFindr HTTP API URL.
 
