@@ -18,3 +18,17 @@ test('FAQ lists US Bank as supported and not Discover', () => {
   assert.equal(comingSoon.includes('US Bank'), false);
   assert.equal(faq.a.includes('Discover'), false);
 });
+
+test('FAQ lists Bank of America as supported; Cap One and Bilt stay coming soon', () => {
+  const bofa = BANK_LIST.find((bank) => bank.id === 'bofa');
+  assert.equal(bofa.supported, true);
+  assert.equal(BANK_LIST.find((bank) => bank.id === 'capital_one').supported, false);
+  assert.equal(BANK_LIST.find((bank) => bank.id === 'bilt').supported, false);
+  const faq = FAQ_ITEMS.find((item) => item.q === 'Which banks are supported?');
+  const [supportedSentence, comingSentence] = faq.a.split(/\.\s+/);
+  assert.match(supportedSentence, /Bank of America/);
+  assert.equal(comingSentence.includes('Bank of America'), false);
+  assert.match(comingSentence, /Capital One/);
+  assert.match(comingSentence, /Bilt/);
+  assert.match(comingSentence, /coming soon/i);
+});

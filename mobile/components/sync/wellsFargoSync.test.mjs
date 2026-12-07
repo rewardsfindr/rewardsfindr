@@ -88,9 +88,10 @@ test('Wells Fargo opens the sign-on page and syncs from the deals portal', () =>
   const wells = BANK_LIST.find(bank => bank.id === 'wells_fargo');
   assert.equal(wells.supported, true);
   assert.equal(wells.label, 'Wells Fargo');
-  for (const id of ['capital_one', 'bofa', 'bilt']) {
+  for (const id of ['capital_one', 'bilt']) {
     assert.equal(BANK_LIST.find(bank => bank.id === id).supported, false);
   }
+  assert.equal(BANK_LIST.find(bank => bank.id === 'bofa').supported, true);
   assert.equal(BANK_LIST.some(bank => bank.id === 'discover'), false);
   assert.equal(BANK_LIST.find(bank => bank.id === 'us_bank').supported, true);
   assert.equal(BANK_LIST.find(bank => bank.id === 'citi').supported, true);

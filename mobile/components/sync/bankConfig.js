@@ -86,4 +86,30 @@ export const BANK_CONFIG = {
     offersPaths: ['cashback-deals', 'dominjection/cashback-deals'],
     loginPaths: ['/auth/login', 'www.usbank.com'],
   },
+  bofa: {
+    // Secure AuthHub Sign In → public mobile brain SSO → /search catalog.
+    // Private deals_newest → ao_default_error in SyncWebView; bare /search → promotions.
+    url: 'https://secure.bankofamerica.com/auth/signon/#/login',
+    ssoUrl:
+      'https://secure.bankofamerica.com/myaccounts/public/brain/redirect.go'
+      + '?target=deals_newest&screen=Deals:Entry&SortedBy=Newest&version=7.1.0&channel=mobile',
+    // Full catalog search (welcome-basket is a public teaser ~17 only).
+    offersUrl: 'https://deals.merchant-rewards.com/search?exclude_activated_offers=true',
+    label: 'Bank of America Offers',
+    color: '#e31837',
+    offersPaths: [
+      'deals.merchant-rewards.com',
+      'merchant-rewards.com',
+      '/search',
+      'exclude_activated',
+    ],
+    loginPaths: [
+      '/auth/signon',
+      '/login/sign-in',
+      '/sign-in',
+      '/signin',
+      '/signon',
+      'auth.bankofamerica.com',
+    ],
+  },
 };

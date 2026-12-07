@@ -11,6 +11,8 @@ import {
   shouldAutoStartWells,
   shouldAutoStartCiti,
   shouldAutoStartUsBank,
+  shouldAutoStartBofa,
+  BOFA_AUTO_START_ENABLED,
   shouldAutoStartAmex,
   nextSyncMode,
   isPartialAbort,
@@ -181,7 +183,7 @@ test('partial abort retains synced cards and is not full', () => {
   assert.match(partialAbortCopy({ syncedCount: 1, totalCards: 4 }), /Saved 1 of 4/);
 });
 
-test('capture cover is Chase + Wells + Citi + Amex + US Bank', () => {
+test('capture cover is Chase + Wells + Citi + Amex + US Bank + BoA', () => {
   assert.equal(
     shouldShowSyncCover({ bank: 'chase', syncMode: SYNC_MODES.CAPTURING }),
     true,
@@ -203,6 +205,10 @@ test('capture cover is Chase + Wells + Citi + Amex + US Bank', () => {
     true,
   );
   assert.equal(
+    shouldShowSyncCover({ bank: 'bofa', syncMode: SYNC_MODES.CAPTURING }),
+    true,
+  );
+  assert.equal(
     shouldShowSyncCover({ bank: 'chase', syncMode: SYNC_MODES.AUTH }),
     false,
   );
@@ -220,6 +226,10 @@ test('capture cover is Chase + Wells + Citi + Amex + US Bank', () => {
   );
   assert.equal(
     shouldShowSyncCover({ bank: 'us_bank', syncMode: SYNC_MODES.AUTH }),
+    false,
+  );
+  assert.equal(
+    shouldShowSyncCover({ bank: 'bofa', syncMode: SYNC_MODES.AUTH }),
     false,
   );
 });
@@ -420,6 +430,31 @@ test('non-US-Bank banks never pass shouldAutoStartUsBank', () => {
   for (const bank of ['chase', 'amex', 'citi', 'wells_fargo', 'capital_one']) {
     assert.equal(shouldAutoStartUsBank({ ...usBankReadyGate, bank }), false);
   }
+});
+
+const bofaReadyGate = {
+  bank: 'bofa',
+  syncMode: SYNC_MODES.AUTH,
+  onOffersPage: true,
+  onLoginPage: false,
+  syncStarted: false,
+  autoStartConsumed: false,
+  visible: true,
+};
+
+test('BoA auto-start disabled for manual path (gate still requires /search when re-enabled)', () => {
+  assert.equal(BOFA_AUTO_START_ENABLED, false);
+  assert.equal(shouldAutoStartBofa(bofaReadyGate), false);
+  assert.equal(
+    shouldAutoStartBofa({
+      ...bofaReadyGate,
+      syncMode: SYNC_MODES.NEEDS_INPUT,
+      autoStartConsumed: true,
+    }),
+    false,
+  );
+  assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, onOffersPage: false }), false);
+  assert.equal(shouldAutoStartBofa({ ...bofaReadyGate, onLoginPage: true }), false);
 });
 
 test('US Bank mode: capturing + login → needsInput; timeout/unavailable → failed', () => {

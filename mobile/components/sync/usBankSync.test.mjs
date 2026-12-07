@@ -122,9 +122,10 @@ test('US Bank opens Account login first with offersUrl force path and is marked 
   assert.equal(usBank.supported, true);
   assert.equal(usBank.label, 'US Bank');
   assert.equal(BANK_LIST.some((bank) => bank.id === 'discover'), false);
-  for (const id of ['capital_one', 'bofa', 'bilt']) {
+  for (const id of ['capital_one', 'bilt']) {
     assert.equal(BANK_LIST.find((bank) => bank.id === id).supported, false);
   }
+  assert.equal(BANK_LIST.find((bank) => bank.id === 'bofa').supported, true);
   const config = BANK_CONFIG.us_bank;
   assert.equal(config.url, US_BANK_LOGIN_URL);
   assert.equal(config.offersUrl, US_BANK_OFFERS_URL);

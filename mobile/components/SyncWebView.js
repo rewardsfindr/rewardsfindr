@@ -2,7 +2,7 @@
 // SYNC WEBVIEW MODAL — orchestrator
 // Handles modal UI, state, and message routing.
 //
-// Shared syncMode machine + Chase/Wells/Citi/Amex/US Bank auto-start. Cover
+// Shared syncMode machine + Chase/Wells/Citi/Amex/US Bank/BoA auto-start. Cover
 // during capturing; re-show WebView on auth / needsInput; Sync Offers remains
 // as failure fallback for auto banks.
 //
@@ -13,7 +13,8 @@
 //   4. Bounce/arm blank; CAPTURE_JSON required before advancing
 //   5. All cards done → onSuccess + onClose
 //
-// Chase, Amex, Wells Fargo, Citi, and US Bank each save a structured snapshot on the phone.
+// Chase, Amex, Wells Fargo, Citi, US Bank, and Bank of America each save a
+// structured snapshot on the phone.
 //
 // Key timing note for Amex:
 //   Amex fires ReadOffersHubPresentation (REPLACE) BEFORE CARD_SWITCHED
@@ -94,6 +95,36 @@ import {
   US_BANK_CAPTURE_STABLE_MS,
   US_BANK_LOGIN_URL,
 } from './sync/usBankSync.js';
+import {
+  buildBofaOfferCaptureJs,
+  buildBofaAuthCompatJs,
+  buildBofaOffersVisibleJs,
+  buildBofaSsoAssistJs,
+  buildBofaExpandThenReadJs,
+  BOFA_CAPTURE_READY_TIMEOUT_MS,
+  BOFA_CAPTURE_POLL_MS,
+  BOFA_EXPAND_MAX_CLICKS,
+  BOFA_ANDROID_CHROME_USER_AGENT,
+  BOFA_SSO_URL,
+  BOFA_SSO_FALLBACK_URLS,
+  BOFA_AUTO_NAV_ENABLED,
+  BOFA_OFFERS_URL,
+  isBofaCatalogUrl,
+  isBofaDealsUrl,
+  isBofaPromotionsUrl,
+  isBofaSsoUrl,
+  isBofaAoErrorUrl,
+  isBofaMwebDealsUrl,
+  nextBofaSsoUrl,
+  shouldRedirectBofaToOffers,
+  shouldRedirectBofaToCatalog,
+} from './sync/bofaSync.js';
+import {
+  buildOpenWindowRedirectJs,
+  shouldAllowSyncWebViewNavigation,
+  rewriteIntentBrowserFallback,
+  buildContainOpenWindowsJs,
+} from './sync/syncWebViewNavigation.js';
 import { parseCardLabel }                                 from './sync/cardLabel.js';
 import {
   SYNC_MODES,
@@ -105,6 +136,7 @@ import {
   shouldAutoStartWells,
   shouldAutoStartCiti,
   shouldAutoStartUsBank,
+  shouldAutoStartBofa,
   shouldAutoStartAmex,
   nextSyncMode,
   isPartialAbort,
@@ -149,6 +181,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   const syncedCountRef      = useRef(0);
   const chaseRefreshRef     = useRef(false);
   const offersRedirectRef   = useRef(false);
+  const bofaCatalogRedirectRef = useRef(false);
+  const bofaSsoRetryRef     = useRef(0);
   const offersSeenRef       = useRef(false);
   const onOffersPageRef     = useRef(false);
   const onLoginPageRef      = useRef(false);
@@ -181,9 +215,11 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   const startingWellsRef    = useRef(false);
   const startingCitiRef     = useRef(false);
   const startingUsBankRef   = useRef(false);
+  const startingBofaRef     = useRef(false);
   const startingAmexRef     = useRef(false);
   const citiSignedInRef     = useRef(false);
   const usBankSignedInRef   = useRef(false);
+  const bofaSignedInRef     = useRef(false);
   const citiLoginForcedRef  = useRef(false);
   const usBankLoginForcedRef = useRef(false);
   /** Saw US Bank Account login this sheet — enables post-login home → offers hop. */
@@ -199,6 +235,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   const [onLoginPage, setOnLoginPage]       = useState(false);
   const [citiSignedIn, setCitiSignedIn]     = useState(false);
   const [usBankSignedIn, setUsBankSignedIn] = useState(false);
+  const [bofaSignedIn, setBofaSignedIn]     = useState(false);
   const [amexCardsReady, setAmexCardsReady] = useState(false);
   const [chaseHookReady, setChaseHookReady] = useState(false);
   const [currentCard, setCurrentCard]       = useState(null);
@@ -242,7 +279,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
 
   const armStepTimer = () => {
     clearStepTimer();
-    if (bank !== 'chase' && bank !== 'wells_fargo' && bank !== 'citi' && bank !== 'us_bank' && bank !== 'amex') return;
+    if (bank !== 'chase' && bank !== 'wells_fargo' && bank !== 'citi' && bank !== 'us_bank' && bank !== 'bofa' && bank !== 'amex') return;
     stepTimerRef.current = setTimeout(() => {
       if (syncModeRef.current !== SYNC_MODES.CAPTURING) return;
       if (bank === 'wells_fargo') {
@@ -255,6 +292,10 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       }
       if (bank === 'us_bank') {
         failUsBankCapture('Sync timed out. Try again, or sync manually from the Cash Back Deals page.');
+        return;
+      }
+      if (bank === 'bofa') {
+        failBofaCapture('Sync timed out. Try again, or sync manually from the deals page.');
         return;
       }
       if (bank === 'amex') {
@@ -438,6 +479,22 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     setMode(SYNC_MODES.FAILED);
   };
 
+  const disarmBofaCapture = () => {
+    clearStepTimer();
+    syncStartedRef.current = false;
+    startingBofaRef.current = false;
+    setSyncStarted(false);
+    setSyncing(false);
+    setSwitching(false);
+  };
+
+  const failBofaCapture = (message) => {
+    if (bank !== 'bofa') return;
+    disarmBofaCapture();
+    setFailMessage(message || 'Auto-sync stopped. Try again, or sync manually from the deals page.');
+    setMode(SYNC_MODES.FAILED);
+  };
+
   const failAmexCapture = (message) => {
     if (bank !== 'amex') return;
     disarmAmexCapture();
@@ -446,7 +503,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   };
 
   const pauseForNeedsInput = () => {
-    if (bank !== 'chase' && bank !== 'wells_fargo' && bank !== 'citi' && bank !== 'us_bank' && bank !== 'amex') return;
+    if (bank !== 'chase' && bank !== 'wells_fargo' && bank !== 'citi' && bank !== 'us_bank' && bank !== 'bofa' && bank !== 'amex') return;
     if (syncModeRef.current !== SYNC_MODES.CAPTURING) return;
     clearStepTimer();
     clearPostSwitchTimeout();
@@ -456,6 +513,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     startingWellsRef.current = false;
     startingCitiRef.current = false;
     startingUsBankRef.current = false;
+    startingBofaRef.current = false;
     startingAmexRef.current = false;
     setSyncStarted(false);
     setSyncing(false);
@@ -492,6 +550,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       syncedCountRef.current      = 0;
       chaseRefreshRef.current     = false;
       offersRedirectRef.current   = false;
+      bofaCatalogRedirectRef.current = false;
+      bofaSsoRetryRef.current     = 0;
       offersSeenRef.current       = false;
       onOffersPageRef.current     = false;
       onLoginPageRef.current      = false;
@@ -504,9 +564,11 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       startingWellsRef.current    = false;
       startingCitiRef.current     = false;
       startingUsBankRef.current   = false;
+      startingBofaRef.current     = false;
       startingAmexRef.current     = false;
       citiSignedInRef.current     = false;
       usBankSignedInRef.current   = false;
+      bofaSignedInRef.current     = false;
       citiLoginForcedRef.current  = false;
       usBankLoginForcedRef.current = false;
       usBankSawLoginRef.current   = false;
@@ -536,6 +598,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       setOnLoginPage(false);
       setCitiSignedIn(false);
       setUsBankSignedIn(false);
+      setBofaSignedIn(false);
       setAmexCardsReady(false);
       setChaseHookReady(false);
       setCardCount(0);
@@ -565,12 +628,16 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   }, [usBankSignedIn]);
 
   useEffect(() => {
+    bofaSignedInRef.current = bofaSignedIn;
+  }, [bofaSignedIn]);
+
+  useEffect(() => {
     amexCardsReadyRef.current = amexCardsReady;
   }, [amexCardsReady]);
 
-  // Chase / Wells / Citi / US Bank / Amex: login mid-capture → NeedsInput (MFA pre-empts step timer).
+  // Chase / Wells / Citi / US Bank / BoA / Amex: login mid-capture → NeedsInput (MFA pre-empts step timer).
   useEffect(() => {
-    if (!visible || (bank !== 'chase' && bank !== 'wells_fargo' && bank !== 'citi' && bank !== 'us_bank' && bank !== 'amex')) return;
+    if (!visible || (bank !== 'chase' && bank !== 'wells_fargo' && bank !== 'citi' && bank !== 'us_bank' && bank !== 'bofa' && bank !== 'amex')) return;
     if (onLoginPage && syncModeRef.current === SYNC_MODES.CAPTURING) {
       pauseForNeedsInput();
     }
@@ -830,10 +897,56 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       webViewRef.current?.injectJavaScript(buildUsBankChallengeVisibleJs());
       return;
     }
+    if (bank === 'bofa') {
+      if (onLogin) {
+        setOnLoginPage(true);
+        setOnOffersPage(false);
+        setBofaSignedIn(false);
+        offersRedirectRef.current = false;
+      } else {
+        setOnLoginPage(false);
+      }
+      if (onOffers) {
+        setOnOffersPage(true);
+        offersRedirectRef.current = false;
+      }
+      webViewRef.current?.injectJavaScript(buildBofaOffersVisibleJs());
+      return;
+    }
     if (onOffers || onLogin || !config.useCardsDetectedAsOffersSignal) {
       setOnOffersPage(onOffers);
       setOnLoginPage(onLogin && !onOffers);
     }
+  };
+
+  // Cap One (and similar) often open offers via window.open / target=_blank.
+  // Android WebView defaults to multiple windows; without this handler the
+  // new URL leaves the sheet and opens the phone browser.
+  const handleOpenWindow = (event) => {
+    const targetUrl = event?.nativeEvent?.targetUrl;
+    const js = buildOpenWindowRedirectJs(targetUrl);
+    if (!js || !webViewRef.current) return;
+    webViewRef.current.injectJavaScript(js);
+  };
+
+  const handleShouldStartLoadWithRequest = (request) => {
+    const url = request?.url || '';
+    if (shouldAllowSyncWebViewNavigation(url)) return true;
+    // BoA INTENT deeplink: keep https fallback in-sheet; never open the app /
+    // never follow staticweb mweb (AuthHub cookies do not carry).
+    const fallback = rewriteIntentBrowserFallback(url, { rejectMweb: true });
+    if (fallback && webViewRef.current) {
+      console.log('[sync-nav] intent→https fallback', fallback.slice(0, 120));
+      webViewRef.current.injectJavaScript(
+        `window.location.replace(${JSON.stringify(fallback)}); true;`,
+      );
+    } else if (/^intent:/i.test(url)) {
+      console.log('[sync-nav] blocked intent escape (no safe https fallback)');
+      if (bank === 'bofa') {
+        webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+      }
+    }
+    return false;
   };
 
   const handleLoadEnd = (syntheticEvent) => {
@@ -891,6 +1004,68 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       return;
     }
 
+    if (bank === 'bofa') {
+      webViewRef.current?.injectJavaScript(buildBofaOfferCaptureJs());
+      webViewRef.current?.injectJavaScript(buildBofaOffersVisibleJs());
+      if (!url) return;
+      const onLogin = (config.loginPaths || []).some(p => url.includes(p.toLowerCase()));
+      const onCatalog = isBofaCatalogUrl(url);
+      const onDeals = isBofaDealsUrl(url);
+      const onPromotions = isBofaPromotionsUrl(url);
+      const onSso = isBofaSsoUrl(url);
+      // Only /search is the sync surface — not welcome-basket or promotions.
+      setOnOffersPage(onCatalog);
+      setOnLoginPage(onLogin && !onCatalog && !onDeals && !onSso);
+      if (onLogin) {
+        setBofaSignedIn(false);
+        bofaSsoRetryRef.current = 0;
+        bofaCatalogRedirectRef.current = false;
+      }
+      // Manual path: never auto SSO / catalog hop / INTENT. Assist only if he
+      // already landed on an SSO interstitial somehow.
+      if (onSso) {
+        offersRedirectRef.current = false;
+        if (BOFA_AUTO_NAV_ENABLED) {
+          webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+        }
+        return;
+      }
+      if (onCatalog) {
+        offersRedirectRef.current = false;
+        bofaCatalogRedirectRef.current = false;
+        bofaSsoRetryRef.current = 0;
+        setBofaSignedIn(true);
+        return;
+      }
+      if (onDeals) {
+        setBofaSignedIn(true);
+        if (BOFA_AUTO_NAV_ENABLED && shouldRedirectBofaToCatalog(url)) {
+          offersRedirectRef.current = false;
+          goToBofaCatalog();
+        }
+        return;
+      }
+      if (isBofaMwebDealsUrl(url) || isBofaAoErrorUrl(url) || onPromotions) {
+        setOnOffersPage(false);
+        offersRedirectRef.current = false;
+        if (BOFA_AUTO_NAV_ENABLED) goToBofaSso({ advance: true });
+        return;
+      }
+      // accounts-home / post-login shells: stay put for manual navigation.
+      if (url.includes('accounts-home') && !onLogin) {
+        setBofaSignedIn(true);
+        if (BOFA_AUTO_NAV_ENABLED) goToBofaSso();
+        return;
+      }
+      if (
+        BOFA_AUTO_NAV_ENABLED
+        && shouldRedirectBofaToOffers(url, { signedIn: bofaSignedInRef.current === true })
+      ) {
+        goToBofaSso();
+      }
+      return;
+    }
+
     if (bank === 'amex') {
       const { onOffersPage: onOffers, onLogin } = amexHandleLoadEnd({
         url,
@@ -921,10 +1096,52 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
   };
 
   const goToOffers = () => {
+    if (bank === 'bofa') {
+      if (!BOFA_AUTO_NAV_ENABLED) return;
+      goToBofaSso();
+      return;
+    }
     if (offersRedirectRef.current || syncStartedRef.current) return;
     const target = config.offersUrl || config.url;
     if (!target) return;
     offersRedirectRef.current = true;
+    webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
+  };
+
+  /** BoA: AuthHub → public mobile brain SSO (gated by BOFA_AUTO_NAV_ENABLED). */
+  const goToBofaSso = ({ advance = false } = {}) => {
+    if (bank !== 'bofa') return;
+    if (!BOFA_AUTO_NAV_ENABLED) {
+      console.log('[bofa-sso] auto-nav off — Sign In → navigate → Sync');
+      return;
+    }
+    if (offersRedirectRef.current || syncStartedRef.current) return;
+    if (advance) bofaSsoRetryRef.current += 1;
+    const idx = bofaSsoRetryRef.current;
+    const target = nextBofaSsoUrl(idx, config.ssoUrls || BOFA_SSO_FALLBACK_URLS)
+      || (idx === 0 ? (config.ssoUrl || BOFA_SSO_URL) : null);
+    if (!target) {
+      console.log('[bofa-sso] exhausted fallbacks — no merchant-rewards token path', { idx });
+      return;
+    }
+    offersRedirectRef.current = true;
+    bofaCatalogRedirectRef.current = false;
+    console.log('[bofa-sso] bridge', { idx, target });
+    webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
+  };
+
+  /** BoA: hop hub/teaser → /search after SSO (gated by BOFA_AUTO_NAV_ENABLED). */
+  const goToBofaCatalog = () => {
+    if (bank !== 'bofa') return;
+    if (!BOFA_AUTO_NAV_ENABLED) {
+      console.log('[bofa-catalog] auto-nav off — wait for /search');
+      return;
+    }
+    if (bofaCatalogRedirectRef.current || syncStartedRef.current) return;
+    const target = config.offersUrl || BOFA_OFFERS_URL;
+    if (!target) return;
+    bofaCatalogRedirectRef.current = true;
+    console.log('[bofa-catalog] after SSO', { target });
     webViewRef.current?.injectJavaScript(`window.location.replace(${JSON.stringify(target)}); true;`);
   };
 
@@ -1023,6 +1240,33 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       ),
     );
     startingUsBankRef.current = false;
+  };
+
+  /** Shared BoA start path for auto-start, Sync Offers, and Try again.
+   * Capture only on /search catalog — Cap One-style Load More expand then read. */
+  const startBofaCapture = () => {
+    if (bank !== 'bofa') return;
+    if (startingBofaRef.current || syncStartedRef.current) return;
+    if (!onOffersPageRef.current || onLoginPageRef.current) {
+      console.log('[bofa-capture] refuse — not on merchant-rewards /search', {
+        onOffersPage: onOffersPageRef.current,
+        onLoginPage: onLoginPageRef.current,
+      });
+      return;
+    }
+    startingBofaRef.current = true;
+    autoStartConsumedRef.current = true;
+    setCurrentCard('Bank of America');
+    enterCapturing();
+    webViewRef.current?.injectJavaScript(buildBofaOfferCaptureJs());
+    webViewRef.current?.injectJavaScript(
+      buildBofaExpandThenReadJs(
+        BOFA_CAPTURE_READY_TIMEOUT_MS,
+        BOFA_CAPTURE_POLL_MS,
+        BOFA_EXPAND_MAX_CLICKS,
+      ),
+    );
+    startingBofaRef.current = false;
   };
 
 
@@ -1203,6 +1447,21 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       return;
     }
 
+    if (bank === 'bofa') {
+      if (!onOffersPage || onLoginPage) {
+        Alert.alert(
+          'Deals catalog required',
+          'Sign in, wait for Bank of America deals SSO, then open the /search catalog before Sync Offers.',
+        );
+        return;
+      }
+      if (syncModeRef.current === SYNC_MODES.FAILED) {
+        setMode(nextSyncMode(SYNC_MODES.FAILED, 'sync_offers'));
+      }
+      startBofaCapture();
+      return;
+    }
+
     if (bank === 'amex') {
       if (syncModeRef.current === SYNC_MODES.FAILED) {
         setMode(nextSyncMode(SYNC_MODES.FAILED, 'sync_offers'));
@@ -1251,6 +1510,17 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       }
       setMode(nextSyncMode(SYNC_MODES.FAILED, 'try_again'));
       startUsBankCapture();
+      return;
+    }
+    if (bank === 'bofa') {
+      if (!onOffersPage || onLoginPage) {
+        disarmBofaCapture();
+        setFailMessage('');
+        setMode(SYNC_MODES.AUTH);
+        return;
+      }
+      setMode(nextSyncMode(SYNC_MODES.FAILED, 'try_again'));
+      startBofaCapture();
       return;
     }
     if (bank === 'amex') {
@@ -1515,6 +1785,59 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     pageLoaded,
   ]);
 
+  // BoA auto-start / NeedsInput resume — requires merchant-rewards deals surface.
+  useEffect(() => {
+    if (!visible || bank !== 'bofa') return;
+    clearAutoStartDebounce();
+
+    const gateInput = {
+      bank,
+      syncMode,
+      onOffersPage,
+      onLoginPage,
+      syncStarted: syncStartedRef.current,
+      autoStartConsumed: autoStartConsumedRef.current,
+      visible,
+    };
+    const gate = shouldAutoStartBofa(gateInput);
+    if (!gate) {
+      if (syncMode === SYNC_MODES.AUTH || syncMode === SYNC_MODES.NEEDS_INPUT) {
+        console.log('[bofa-auto-start] waiting', {
+          syncMode,
+          onOffersPage,
+          onLoginPage,
+          autoStartConsumed: autoStartConsumedRef.current,
+          syncStarted: syncStartedRef.current,
+        });
+      }
+      return;
+    }
+
+    autoStartDebounceRef.current = setTimeout(() => {
+      const still = shouldAutoStartBofa({
+        bank,
+        syncMode: syncModeRef.current,
+        onOffersPage: onOffersPageRef.current,
+        onLoginPage: onLoginPageRef.current,
+        syncStarted: syncStartedRef.current,
+        autoStartConsumed: autoStartConsumedRef.current,
+        visible: true,
+      });
+      if (!still) return;
+      console.log('[bofa-auto-start] firing', { syncMode: syncModeRef.current });
+      startBofaCapture();
+    }, AUTO_START_DEBOUNCE_MS);
+
+    return () => clearAutoStartDebounce();
+  }, [
+    visible,
+    bank,
+    syncMode,
+    onOffersPage,
+    onLoginPage,
+    pageLoaded,
+  ]);
+
   // Amex auto-start / NeedsInput resume — requires amexCardsReady + offers surface.
   // Resume continues eligible→enrolled walk (not Chase planner).
   useEffect(() => {
@@ -1724,6 +2047,12 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     onClose();
   };
 
+  const abortBofaCaptureConfirmed = () => {
+    disarmBofaCapture();
+    setMode(SYNC_MODES.DONE);
+    onClose();
+  };
+
   const abortAmexCaptureConfirmed = () => {
     const cardsLen = cardOptionsRef.current.length || cardCount;
     const totalCards = cardsLen > 0 ? cardsLen * 2 : 0;
@@ -1790,6 +2119,17 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       );
       return;
     }
+    if (syncModeRef.current === SYNC_MODES.CAPTURING && bank === 'bofa') {
+      Alert.alert(
+        'Stop syncing?',
+        'Stop syncing Bank of America offers?',
+        [
+          { text: 'Keep syncing', style: 'cancel' },
+          { text: 'Stop', style: 'destructive', onPress: abortBofaCaptureConfirmed },
+        ],
+      );
+      return;
+    }
     if (syncModeRef.current === SYNC_MODES.CAPTURING && bank === 'amex') {
       Alert.alert(
         'Stop syncing?',
@@ -1820,7 +2160,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     const isWells = bank === 'wells_fargo';
     const isCiti = bank === 'citi';
     const isUsBank = bank === 'us_bank';
-    if (!isAmex && !isWells && !isCiti && !isUsBank && !fullCardName) {
+    const isBofa = bank === 'bofa';
+    if (!isAmex && !isWells && !isCiti && !isUsBank && !isBofa && !fullCardName) {
       throw new Error('Could not read the Chase card name. Nothing was saved.');
     }
     const result = await saveCardSnapshot(user.uid, isWells
@@ -1835,6 +2176,14 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       ? {
           bank: 'us_bank',
           cardName: 'US Bank',
+          cardLast4: null,
+          phase: '',
+          json: payload,
+        }
+      : isBofa
+      ? {
+          bank: 'bofa',
+          cardName: 'Bank of America',
           cardLast4: null,
           phase: '',
           json: payload,
@@ -1867,13 +2216,13 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         });
 
     const savedCard = {
-      cardName: isWells ? 'Wells Fargo' : isUsBank ? 'US Bank' : (fullCardName || 'Unknown Card'),
+      cardName: isWells ? 'Wells Fargo' : isUsBank ? 'US Bank' : isBofa ? 'Bank of America' : (fullCardName || 'Unknown Card'),
       count: result.synced ?? 0,
-      phase: isWells || isCiti || isUsBank ? '' : phase,
+      phase: isWells || isCiti || isUsBank || isBofa ? '' : phase,
     };
     syncedCardsRef.current = replaceCardPass(syncedCardsRef.current, savedCard);
 
-    if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank') {
+    if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'bofa') {
       setSyncing(false);
       const total = syncedCardsRef.current.reduce((sum, card) => sum + card.count, 0);
       setMode(SYNC_MODES.DONE);
@@ -2367,6 +2716,103 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         return;
       }
 
+      if (data.type === 'BOFA_PAGE_STATE' && bank === 'bofa') {
+        const onOffers = data.onOffers === true;
+        const onLoginForm = data.onLoginForm === true;
+        const onPromotions = data.onPromotions === true;
+        const onSso = data.onSso === true;
+        const signedIn = data.signedIn === true;
+        setBofaSignedIn(signedIn);
+        if (onOffers) {
+          offersRedirectRef.current = false;
+          bofaCatalogRedirectRef.current = false;
+          bofaSsoRetryRef.current = 0;
+          setOnOffersPage(true);
+          setOnLoginPage(false);
+        } else if (onLoginForm) {
+          setOnLoginPage(true);
+          setOnOffersPage(false);
+        } else {
+          setOnLoginPage(false);
+          if (!onOffers) setOnOffersPage(false);
+        }
+        if (onSso) {
+          offersRedirectRef.current = false;
+          if (BOFA_AUTO_NAV_ENABLED) {
+            webViewRef.current?.injectJavaScript(buildBofaSsoAssistJs());
+          }
+          return;
+        }
+        if (!BOFA_AUTO_NAV_ENABLED) return;
+        if (
+          signedIn
+          && !onOffers
+          && !onLoginForm
+          && isBofaDealsUrl(currentUrl)
+          && shouldRedirectBofaToCatalog(currentUrl)
+        ) {
+          goToBofaCatalog();
+          return;
+        }
+        if (
+          signedIn
+          && !onOffers
+          && !onLoginForm
+          && (onPromotions || shouldRedirectBofaToOffers(currentUrl, { signedIn: true }))
+        ) {
+          if (onPromotions && bofaSsoRetryRef.current >= 2) return;
+          if (onPromotions) bofaSsoRetryRef.current += 1;
+          goToBofaSso();
+        }
+        return;
+      }
+
+      if (data.type === 'BOFA_ON_OFFERS' && bank === 'bofa') {
+        offersRedirectRef.current = false;
+        setOnOffersPage(true);
+        const signedIn = data.signedIn === true;
+        setBofaSignedIn(signedIn);
+        if (signedIn) setOnLoginPage(false);
+        return;
+      }
+
+      if (data.type === 'BOFA_SSO_ASSIST' && bank === 'bofa') {
+        console.log('[bofa-sso-assist]', {
+          action: data.action,
+          mweb: data.mweb,
+          label: data.label,
+        });
+        return;
+      }
+
+      if (data.type === 'BOFA_EXPAND_STATUS' && bank === 'bofa') {
+        console.log('[bofa-expand]', {
+          clicks: data.clicks,
+          stashBefore: data.stashBefore,
+          stashAfter: data.stashAfter,
+        });
+        return;
+      }
+
+      if (data.type === 'BOFA_CAPTURE_UNAVAILABLE' && bank === 'bofa') {
+        if (!syncStartedRef.current) return;
+        failBofaCapture(
+          'Could not read Bank of America offers. Stay on the /search deals catalog and try again. Nothing was changed.'
+        );
+        return;
+      }
+
+      if (data.type === 'BOFA_OFFERS' && bank === 'bofa') {
+        if (!syncStartedRef.current) return;
+        clearStepTimer();
+        await handleCaptureResult({
+          payload: data.offers,
+          cardLabel: 'Bank of America',
+          phase: '',
+        });
+        return;
+      }
+
       // ── Amex JSON capture ─────────────────────────────────────
       if (data.type === 'CAPTURE_JSON' && bank === 'amex') {
         if (!captureArmed.current) return;
@@ -2452,6 +2898,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
         failCitiCapture(err.message);
       } else if (bank === 'us_bank') {
         failUsBankCapture(err.message);
+      } else if (bank === 'bofa') {
+        failBofaCapture(err.message);
       } else if (bank === 'amex') {
         failAmexCapture(err.message);
       } else {
@@ -2474,9 +2922,9 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
     inFlight: showCover && (bank === 'chase' || bank === 'amex') && (syncing || switching),
   });
   const progressFrac = Math.max(progressPeak, coverProgress.rawFrac);
-  const autoFailed   = (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'amex') && syncMode === SYNC_MODES.FAILED;
-  const autoAuth     = (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'amex') && syncMode === SYNC_MODES.AUTH;
-  const autoNeeds    = (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'amex') && syncMode === SYNC_MODES.NEEDS_INPUT;
+  const autoFailed   = (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'bofa' || bank === 'amex') && syncMode === SYNC_MODES.FAILED;
+  const autoAuth     = (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'bofa' || bank === 'amex') && syncMode === SYNC_MODES.AUTH;
+  const autoNeeds    = (bank === 'chase' || bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank' || bank === 'bofa' || bank === 'amex') && syncMode === SYNC_MODES.NEEDS_INPUT;
 
   useEffect(() => {
     if (!showCover) return;
@@ -2548,6 +2996,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
               ? 'Waiting for Merchant Offers to load for sync to begin'
               : bank === 'us_bank'
                 ? 'Waiting for Cash Back Deals to load for sync to begin'
+              : bank === 'bofa'
+                ? 'Waiting for Bank of America deals to load for sync to begin'
               : bank === 'amex'
                 ? (amexCardsReady
                   ? 'Amex cards ready — starting sync…'
@@ -2572,6 +3022,7 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       || bank === 'wells_fargo'
       || bank === 'citi'
       || bank === 'us_bank'
+      || bank === 'bofa'
       || bank === 'amex';
     if (isAutoBank) return null;
 
@@ -2599,16 +3050,33 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
             <WebView
               ref={webViewRef}
               source={{ uri: config.url }}
+              // BoA AuthHub: drop WebView "; wv" UA so passkey capability + password
+              // encryption init can run (see buildBofaAuthCompatJs).
+              {...(bank === 'bofa' ? { userAgent: BOFA_ANDROID_CHROME_USER_AGENT } : null)}
               injectedJavaScriptBeforeContentLoaded={
-                bank === 'chase' ? buildChaseOfferCaptureJs()
-                : bank === 'wells_fargo'
-                  ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
-                : bank === 'citi' ? buildCitiOfferCaptureJs()
-                : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
-                : undefined
+                // Contain window.open / target=_blank in-sheet for every bank.
+                // BoA especially opens deals.merchant-rewards.com as a new window.
+                [
+                  buildContainOpenWindowsJs(),
+                  bank === 'chase' ? buildChaseOfferCaptureJs()
+                  : bank === 'wells_fargo'
+                    ? `${buildWellsFargoOfferCaptureJs()}\n${buildWellsAppPromoDismissJs()}`
+                  : bank === 'citi' ? buildCitiOfferCaptureJs()
+                  : bank === 'us_bank' ? buildUsBankOfferCaptureJs()
+                  : bank === 'bofa'
+                    ? `${buildBofaAuthCompatJs()}\n${buildBofaOfferCaptureJs()}`
+                  : '',
+                ].filter(Boolean).join('\n')
               }
               onMessage={handleMessage}
               onNavigationStateChange={handleNavigationStateChange}
+              onShouldStartLoadWithRequest={handleShouldStartLoadWithRequest}
+              // false: Android treats window.open as same-document navigation.
+              // onOpenWindow remains as a fallback if a new window is still created.
+              setSupportMultipleWindows={false}
+              onOpenWindow={handleOpenWindow}
+              javaScriptEnabled={true}
+              domStorageEnabled={true}
               onLoadStart={(event) => {
                 setPageLoaded(false);
                 if (bank === 'chase') {
@@ -2660,6 +3128,16 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                   setUsBankSignedIn(false);
                   usBankSignedInRef.current = false;
                 }
+                if (bank === 'bofa') {
+                  // Keep deals-page signed-in when SPA soft-navs on merchant-rewards.
+                  if (!urlMatchesAnyPath(
+                    String(event?.nativeEvent?.url || currentUrl || ''),
+                    config.offersPaths,
+                  )) {
+                    setBofaSignedIn(false);
+                    bofaSignedInRef.current = false;
+                  }
+                }
               }}
               onLoadEnd={handleLoadEnd}
               style={s.webview}
@@ -2677,6 +3155,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                       ? 'Syncing Citi offers…'
                       : bank === 'us_bank'
                         ? 'Syncing US Bank offers…'
+                      : bank === 'bofa'
+                        ? 'Syncing Bank of America offers…'
                       : bank === 'amex'
                         ? 'Syncing Amex offers…'
                         : 'Syncing Chase offers...'}
@@ -2710,6 +3190,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
                         ? 'Auto-sync stopped. Try again, or sync manually from the Merchant Offers page.'
                         : bank === 'us_bank'
                           ? 'Auto-sync stopped. Try again, or sync manually from the Cash Back Deals page.'
+                        : bank === 'bofa'
+                          ? 'Auto-sync stopped. Try again, or sync manually from the deals page.'
                         : 'Auto-sync stopped. Try again, or sync manually from the offers page.')}
                 </Text>
               </View>
