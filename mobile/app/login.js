@@ -197,21 +197,15 @@ export default function LoginScreen() {
 
         {appleAvailable && (
           <TouchableOpacity
-            style={[s.authBtn, s.appleBtn, loading && s.disabled]}
+            style={[s.authBtn, loading && s.disabled]}
             onPress={handleAppleSignIn}
             disabled={loading}
             accessibilityRole="button"
           >
-            <Text style={[s.authBtnIcon, s.appleBtnText]}></Text>
-            <Text style={[s.authBtnText, s.appleBtnText]}>Continue with Apple</Text>
+            <Text style={s.authBtnIcon}></Text>
+            <Text style={s.authBtnText}>Continue with Apple</Text>
           </TouchableOpacity>
         )}
-
-        <View style={s.divider}>
-          <View style={s.dividerLine} />
-          <Text style={s.dividerText}>or</Text>
-          <View style={s.dividerLine} />
-        </View>
 
         <TouchableOpacity
           style={[s.authBtn, s.emailBtn, loading && s.disabled]}
@@ -219,8 +213,7 @@ export default function LoginScreen() {
           disabled={loading}
           accessibilityRole="button"
         >
-          <Text style={s.authBtnIcon}>✉️</Text>
-          <Text style={[s.authBtnText, s.emailBtnText]}>Continue with Email</Text>
+          <Text style={[s.authBtnText, s.emailBtnText]}>Continue with email</Text>
         </TouchableOpacity>
 
         <Text style={s.trust}>We never store your bank passwords.</Text>
@@ -246,23 +239,18 @@ const s = StyleSheet.create({
   errorText:     { color: colors.error, fontSize: 14, textAlign: 'center' },
 
   authBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-                   backgroundColor: colors.bgCard, borderRadius: radii.md,
-                   paddingVertical: 15, paddingHorizontal: 24,
+                   backgroundColor: '#FFFFFF', borderRadius: radii.full,
+                   minHeight: 52, paddingVertical: 14, paddingHorizontal: 24,
                    width: '100%', marginBottom: 12, ...shadow.sm },
-  appleBtn:      { backgroundColor: '#000' },
-  emailBtn:      { backgroundColor: colors.bgCard, borderWidth: 1, borderColor: colors.border },
+  emailBtn:      { backgroundColor: 'transparent', borderWidth: 1.5,
+                   borderColor: colors.gold, shadowOpacity: 0, elevation: 0 },
   disabled:      { opacity: 0.5 },
 
-  authBtnIcon:   { fontSize: 18, marginRight: 10, fontWeight: '700' },
+  authBtnIcon:   { fontSize: 18, marginRight: 10, fontWeight: '700', color: colors.textPrimary },
   authBtnText:   { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  appleBtnText:  { color: '#fff' },
-  emailBtnText:  { color: colors.textSecondary },
+  emailBtnText:  { color: colors.gold },
 
-  divider:       { flexDirection: 'row', alignItems: 'center', width: '100%', marginVertical: 4, marginBottom: 12 },
-  dividerLine:   { flex: 1, height: 1, backgroundColor: colors.border },
-  dividerText:   { marginHorizontal: 12, fontSize: 13, color: colors.textMuted },
-
-  trust:         { fontSize: 12, color: colors.textMuted, textAlign: 'center', marginTop: 16 },
-  terms:         { fontSize: 11, color: colors.textMuted, textAlign: 'center',
+  trust:         { fontSize: 12, color: colors.goldSoft, textAlign: 'center', marginTop: 16 },
+  terms:         { fontSize: 11, color: colors.goldSoft, textAlign: 'center',
                    lineHeight: 18, marginTop: 8, paddingHorizontal: 8 },
 });
