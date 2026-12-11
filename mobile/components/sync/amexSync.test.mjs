@@ -35,6 +35,8 @@ test('Amex capture wait constants and nudge re-click keep capture armed', () => 
   assert.match(nudge, /__amexCaptureGeneration/);
   const refresh = buildAmexForceOffersRefreshJs();
   assert.match(refresh, /__amexJsonCaptureArmed = true/);
+  assert.match(refresh, /__amexFilterHold/);
+  assert.match(refresh, /__amexFilterRestoreGen/);
   // Live Amex filters use multiSelect*/selectCustom*, not only *filter*.
   assert.match(refresh, /multiSelect/);
   assert.match(refresh, /selectCustom/);
@@ -456,6 +458,53 @@ test('Amex capture keeps the fullest response and posts it once', async () => {
   assert.equal(messages[0].json.recommendedOffers.offersList.page1.length, 5);
   assert.equal(messages[0].cardLabel, 'Platinum (...2009)');
   assert.equal(window.__amexJsonCaptureArmed, false);
+});
+
+test('filter refresh does not post the category page before the restoring click', async () => {
+  const holder = {};
+  const chip = {
+    clicks: 0,
+    click() {
+      this.clicks += 1;
+      const xhr = new holder.window.XMLHttpRequest();
+      xhr.open('GET', 'https://example.com/ReadOffersHubPresentation');
+      xhr.responseText = offerPayload('REPLACE', this.clicks === 1 ? 2 : 9);
+      xhr.send();
+      (this.clicks === 1 ? filtered : restored).push(xhr);
+    },
+  };
+  const filtered = [];
+  const restored = [];
+  const document = {
+    querySelector(selector) {
+      const sel = String(selector);
+      if (sel.includes('multiSelect') || sel.includes('selectCustom') || sel.includes('filter')) {
+        return chip;
+      }
+      return null;
+    },
+    querySelectorAll() { return []; },
+  };
+  const { messages, window } = runScript(buildAmexJsonCaptureJs(), document, { XMLHttpRequest: DeferredXHR });
+  holder.window = window;
+  window.__amexJsonCaptureArmed = true;
+  window.__amexCaptureGeneration = 0;
+
+  new Function('window', 'document', buildAmexForceOffersRefreshJs())(window, document);
+  assert.equal(chip.clicks, 1);
+  filtered[0].flush();
+
+  // Past the 800ms quiet timer. The category response is the only payload so
+  // far; posting it would replace the card's saved offers.
+  await wait(1000);
+  assert.equal(messages.filter((message) => message.type === 'CAPTURE_JSON').length, 0);
+  assert.equal(chip.clicks, 2);
+
+  restored[0].flush();
+  await wait(950);
+  const captured = messages.filter((message) => message.type === 'CAPTURE_JSON');
+  assert.equal(captured.length, 1);
+  assert.equal(captured[0].json.recommendedOffers.offersList.page1.length, 9);
 });
 
 test('an unarmed Amex capture posts nothing', async () => {
