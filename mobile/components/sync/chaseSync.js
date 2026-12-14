@@ -436,6 +436,18 @@ export function nextChaseCardPosition(currentPosition, totalCards, syncedCount) 
   return (currentPosition + 1) % totalCards;
 }
 
+// A missed capture hops to the next card, which can wrap onto a card already
+// saved in this walk. That repeat must not increment the walk count — otherwise
+// two saves of one card finish the walk and the missed card is never written.
+export function chaseSaveCountsAsNewCard(rows, savedCard) {
+  const name = savedCard?.cardName;
+  const phase = savedCard?.phase || '';
+  if (!name) return true;
+  return !(rows || []).some(
+    (card) => card?.cardName === name && (card?.phase || '') === phase,
+  );
+}
+
 // The closed card button reports only the visible card. A later one-card
 // detection must not throw away a menu list that already has the rest.
 export function mergeDetectedCards(currentCards, incomingCards) {

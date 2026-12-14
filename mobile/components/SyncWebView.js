@@ -43,6 +43,7 @@ import {
   buildChaseHookReadyProbeJs,
   buildChasePauseCaptureJs,
   nextChaseCardPosition,
+  chaseSaveCountsAsNewCard,
   mergeDetectedCards,
   CHASE_SWITCH_TIMEOUT_MS,
   CHASE_CAPTURE_READY_TIMEOUT_MS,
@@ -1871,6 +1872,8 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
       count: result.synced ?? 0,
       phase: isWells || isCiti || isUsBank ? '' : phase,
     };
+    const chaseSaveIsNew = bank === 'chase'
+      && chaseSaveCountsAsNewCard(syncedCardsRef.current, savedCard);
     syncedCardsRef.current = replaceCardPass(syncedCardsRef.current, savedCard);
 
     if (bank === 'wells_fargo' || bank === 'citi' || bank === 'us_bank') {
@@ -1894,8 +1897,10 @@ export default function SyncWebView({ visible, bank, onClose, onSuccess }) {
 
     setSyncing(false);
 
-    syncedCountRef.current += 1;
-    setSyncedUiCount(syncedCountRef.current);
+    if (chaseSaveIsNew) {
+      syncedCountRef.current += 1;
+      setSyncedUiCount(syncedCountRef.current);
+    }
     const totalCards = cardOptionsRef.current.length;
     const nextPos = nextChaseCardPosition(cardIndexRef.current, totalCards, syncedCountRef.current);
     if (nextPos !== null) {
