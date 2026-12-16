@@ -485,15 +485,21 @@ export function buildSnapshotRecords(input) {
 
 /**
  * A CardLytics page can declare offerCount (for example 75) and only include
- * the first ads. Saving that list is fine when the phone has nothing longer.
- * Replacing a longer saved US Bank card with it drops offers the user already has.
+ * the first ads. The same first page is also posted when offerCount is missing
+ * and the stash merely stops growing. Saving that list is fine when the phone
+ * has nothing longer. Replacing a longer saved US Bank card with it drops
+ * offers the user already has.
+ *
+ * A list that declares a total and includes every declared ad may still replace
+ * a longer card — offers expire, and that payload is the full catalog.
  */
 export function refuseShorterUsBankPartial(existing, input) {
   if (!input || input.bank !== 'us_bank') return;
   const declared = usBankDeclaredCount(input.json);
-  if (declared == null) return;
   const ads = Array.isArray(input.json?.ads) ? input.json.ads.length : 0;
-  if (ads >= declared) return;
+  // An empty body is refused later as empty, not as a short page.
+  if (declared == null && ads === 0) return;
+  if (declared != null && ads >= declared) return;
   const phaseKey = input.phase || '';
   const saved = (existing || []).filter(offer =>
     offer.bank === 'us_bank'
