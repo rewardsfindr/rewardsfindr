@@ -114,8 +114,11 @@ test('login uses onboarding hero art; home brand uses logo.png with no header wo
   assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/login-hero\.jpg['"]\s*\)/);
   assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/google-g\.png['"]\s*\)/);
   assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/apple-mark\.png['"]\s*\)/);
+  // Brand lives in hero art only — no separate RewardsFindr title overlay on login.
+  assert.equal(/RewardsFindr/.test(login.replace(/\/\/.*$/gm, '')), false);
   assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/google-g.png')), true);
   assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/apple-mark.png')), true);
+  assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/login-hero.jpg')), true);
   assert.match(brand, /require\(\s*['"]\.\.\/assets\/logo\.png['"]\s*\)/);
   assert.match(brand, /RewardsFindr/);
   assert.equal(index.includes('HomeHeader'), false);
