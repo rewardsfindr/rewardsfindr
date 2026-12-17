@@ -16,6 +16,7 @@ import {
   mapChaseCustomerOffers,
   mergeDetectedCards,
   nextChaseCardPosition,
+  chaseSaveCountsAsNewCard,
 } from './chaseSync.js';
 
 class El {
@@ -576,6 +577,28 @@ test('capture-when-ready posts as soon as the hooked stash lands', async () => {
   await new Promise(r => setTimeout(r, 120));
   assert.equal(messages.at(-1)?.type, 'CAPTURE_OFFERS');
   assert.equal(messages.at(-1)?.offers[0]?.merchantName, 'Target');
+});
+
+test('a repeat save does not finish the walk while another card was missed', () => {
+  const freedom = { cardName: 'Freedom (...1111)', phase: '', count: 10 };
+  const sapphire = { cardName: 'Sapphire (...2222)', phase: '', count: 4 };
+  const saved = [freedom];
+  assert.equal(chaseSaveCountsAsNewCard(saved, freedom), false);
+  assert.equal(chaseSaveCountsAsNewCard(saved, sapphire), true);
+  assert.equal(chaseSaveCountsAsNewCard(saved, { cardName: '', phase: '' }), true);
+
+  // Freedom saved, Sapphire's capture missed, refresh wraps onto Freedom.
+  // Counting that second Freedom save as a new card would end the walk.
+  let position = 0;
+  let synced = 1;
+  position = nextChaseCardPosition(position, 2, synced);
+  assert.equal(position, 1);
+  position = nextChaseCardPosition(position, 2, synced);
+  assert.equal(position, 0);
+  if (chaseSaveCountsAsNewCard(saved, freedom)) synced += 1;
+  const next = nextChaseCardPosition(position, 2, synced);
+  assert.equal(synced, 1);
+  assert.equal(next, 1);
 });
 
 test('walks every card once, starting from the card already on screen', () => {
