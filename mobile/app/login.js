@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, ImageBackground, TouchableOpacity, ActivityIndicator,
+  View, Text, Image, ImageBackground, TouchableOpacity, ActivityIndicator,
   StyleSheet, Platform, StatusBar,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
@@ -23,6 +23,8 @@ import { colors, radii } from '../shared/theme.js';
 // Card-fan hero with in-art RewardsFindr wordmark (matches approved sign-in mock).
 // Store also ships login.png (alternate photo hero) under the same folder.
 const LOGIN_ART = require('../assets/onboarding/login-hero.jpg');
+const GOOGLE_MARK = require('../assets/onboarding/google-g.png');
+const APPLE_MARK = require('../assets/onboarding/apple-mark.png');
 
 let AppleAuthentication = null;
 if (Platform.OS === 'ios') {
@@ -204,7 +206,7 @@ export default function LoginScreen() {
                 <ActivityIndicator color={colors.textPrimary} />
               ) : (
                 <>
-                  <Text style={s.authBtnIcon}>G</Text>
+                  <Image source={GOOGLE_MARK} style={s.authBtnMark} accessibilityElementsHidden />
                   <Text style={s.authBtnText}>Continue with Google</Text>
                 </>
               )}
@@ -217,7 +219,7 @@ export default function LoginScreen() {
                 disabled={loading}
                 accessibilityRole="button"
               >
-                <Text style={s.authBtnIcon}></Text>
+                <Image source={APPLE_MARK} style={s.authBtnMark} accessibilityElementsHidden />
                 <Text style={s.authBtnText}>Continue with Apple</Text>
               </TouchableOpacity>
             ) : null}
@@ -249,24 +251,25 @@ const s = StyleSheet.create({
   },
   content:       { flex: 1, paddingHorizontal: 22 },
   spacer:        { flex: 1 },
-  stack:         { gap: 12 },
+  // Match original reference: airy capsule stack above soft footer.
+  stack:         { gap: 16 },
 
   errorBox:      { backgroundColor: colors.errorBg, borderRadius: radii.md, padding: 12,
                    marginBottom: 12, width: '100%' },
   errorText:     { color: colors.error, fontSize: 14, textAlign: 'center' },
 
   authBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-                   backgroundColor: '#FFFFFF', borderRadius: radii.full,
-                   minHeight: 52, paddingVertical: 14, paddingHorizontal: 24,
+                   gap: 10, backgroundColor: '#FFFFFF', borderRadius: radii.full,
+                   minHeight: 52, paddingVertical: 14, paddingHorizontal: 20,
                    width: '100%' },
   emailBtn:      { backgroundColor: 'transparent', borderWidth: 1.5,
                    borderColor: colors.gold },
   disabled:      { opacity: 0.5 },
 
-  authBtnIcon:   { fontSize: 18, marginRight: 10, fontWeight: '700', color: colors.textPrimary },
+  authBtnMark:   { width: 18, height: 18, resizeMode: 'contain' },
   authBtnText:   { fontSize: 16, fontWeight: '500', color: colors.textPrimary },
   emailBtnText:  { color: colors.gold },
 
   terms:         { fontSize: 13, color: colors.goldSoft, textAlign: 'center',
-                   marginTop: 8, paddingHorizontal: 8 },
+                   marginTop: 12, paddingHorizontal: 8 },
 });
