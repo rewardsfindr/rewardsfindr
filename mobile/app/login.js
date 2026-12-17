@@ -21,7 +21,6 @@ import { getGoogleWebClientId } from '../lib/googleWebClientId.js';
 import { colors, radii } from '../shared/theme.js';
 
 // Card-fan hero with blank mint center card; brand is a real Text overlay (not painted into the JPEG).
-// Store also ships login.png (alternate photo hero) under the same folder.
 const LOGIN_ART = require('../assets/onboarding/login-hero.jpg');
 const GOOGLE_MARK = require('../assets/onboarding/google-g.png');
 const APPLE_MARK = require('../assets/onboarding/apple-mark.png');
