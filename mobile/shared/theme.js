@@ -16,10 +16,19 @@ export const colors = {
   primaryLight:  '#85bb65',  // dollar bill green (main accent)
   accent:        '#6aaa45',  // slightly deeper accent
 
-  // Onboarding / auth CTAs — champagne gold (approved sign-in look)
+  // Onboarding / auth CTAs — champagne gold (carousel outlines / dots)
   gold:          '#C9A66B',
   goldSoft:      'rgba(201,166,107,0.85)',
   goldMuted:     'rgba(201,166,107,0.35)',
+
+  // Login CTAs — warm cream from login-buttons-cream-reference solid fills
+  // Sampled modal RGB (244,232,209); ≈ #FDF8E1 in the mock.
+  creamPill:     '#F4E8D1',
+
+  // Onboarding / auth walkthrough surfaces
+  cream:         '#F7F3EA',
+  creamMuted:    'rgba(247,243,234,0.78)',
+  bgHero:        '#0B0F0C',
 
   // Text
   textPrimary:   '#1a1a1a',

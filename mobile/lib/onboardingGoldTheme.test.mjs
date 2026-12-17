@@ -11,15 +11,16 @@ test('theme exports champagne-gold CTA tokens', () => {
   assert.equal(colors.gold, '#C9A66B');
   assert.equal(colors.goldSoft, 'rgba(201,166,107,0.85)');
   assert.equal(colors.goldMuted, 'rgba(201,166,107,0.35)');
+  assert.equal(colors.creamPill, '#F4E8D1');
   assert.equal(radii.full, 999);
 });
 
-test('login email CTA uses gold outline styles and lowercase email copy', () => {
+test('login email CTA uses cream outline styles and lowercase email copy', () => {
   const login = fs.readFileSync(path.join(root, 'app/login.js'), 'utf8');
 
-  assert.match(login, /borderColor:\s*colors\.gold/);
-  assert.match(login, /emailBtnText:\s*\{\s*color:\s*colors\.gold\s*\}/);
-  assert.match(login, /color:\s*colors\.goldSoft/);
+  assert.match(login, /borderColor:\s*colors\.creamPill/);
+  assert.match(login, /emailBtnText:\s*\{\s*color:\s*colors\.creamPill\s*\}/);
+  assert.match(login, /backgroundColor:\s*colors\.creamPill/);
   assert.match(login, /borderRadius:\s*radii\.full/);
   assert.match(login, /minHeight:\s*52/);
   assert.match(login, /Continue with email/);

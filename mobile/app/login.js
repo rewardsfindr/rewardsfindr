@@ -1,15 +1,16 @@
 // ─────────────────────────────────────────────
 // LOGIN SCREEN
-// Google, Apple (iOS), and Email sign-in.
+// Full-bleed dark hero + Google / Apple / email.
 // On success, _layout.js routes to onboarding or home.
 // ─────────────────────────────────────────────
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, Image, TouchableOpacity, ActivityIndicator,
-  StyleSheet, SafeAreaView, Platform,
+  View, Text, Image, ImageBackground, TouchableOpacity, ActivityIndicator,
+  StyleSheet, Platform, StatusBar,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import {
   GoogleAuthProvider, OAuthProvider, getRedirectResult,
@@ -17,7 +18,14 @@ import {
 } from 'firebase/auth';
 import { getAuthInstance } from '../lib/firebaseClient.js';
 import { getGoogleWebClientId } from '../lib/googleWebClientId.js';
-import { colors, radii, shadow } from '../shared/theme.js';
+import { colors, radii } from '../shared/theme.js';
+
+// Card-fan hero with blank mint center card; brand is a real Text overlay (not painted into the JPEG).
+const LOGIN_ART = require('../assets/onboarding/login-hero.jpg');
+const GOOGLE_MARK = require('../assets/onboarding/google-g.png');
+const APPLE_MARK = require('../assets/onboarding/apple-mark.png');
+// Hero asset is 576×1024; mint card face ≈ y 40–54%. Absolute % tracks cover scale on tall phones.
+const BRAND_COLOR = '#FDF8E1';
 
 let AppleAuthentication = null;
 if (Platform.OS === 'ios') {
@@ -49,6 +57,7 @@ if (Platform.OS !== 'web' && googleWebClientId) {
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [appleAvailable, setAppleAvailable] = useState(false);
@@ -160,97 +169,137 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <View style={s.root}>
+      <StatusBar barStyle="light-content" />
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={s.container}>
+      <ImageBackground
+        source={LOGIN_ART}
+        style={s.hero}
+        resizeMode="cover"
+        imageStyle={s.heroImage}
+      >
+        <View style={s.scrim} pointerEvents="none" />
+        <View
+          style={s.brandAnchor}
+          pointerEvents="none"
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel="RewardsFindr"
+        >
+          <Text style={s.brandMark} importantForAccessibility="no">
+            RewardsFindr
+          </Text>
+        </View>
+        <View
+          style={[
+            s.content,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 26),
+            },
+          ]}
+        >
+          <View style={s.spacer} />
 
-        <Image
-          source={require('../assets/logo.png')}
-          style={s.icon}
-          accessible={false}
-        />
+          {error ? (
+            <View style={s.errorBox}>
+              <Text style={s.errorText}>{error}</Text>
+            </View>
+          ) : null}
 
-        <Text style={s.title}>RewardsFindr</Text>
-        <Text style={s.subtitle}>Find the best card rewards{"\n"}for any store</Text>
+          <View style={s.stack}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={[s.authBtn, loading && s.disabled]}
+              onPress={handleGoogleSignIn}
+              disabled={loading}
+            >
+              {loading ? (
+                <ActivityIndicator color={colors.textPrimary} />
+              ) : (
+                <>
+                  <Image source={GOOGLE_MARK} style={s.authBtnMark} accessibilityElementsHidden />
+                  <Text style={s.authBtnText}>Continue with Google</Text>
+                </>
+              )}
+            </TouchableOpacity>
 
-        {error && (
-          <View style={s.errorBox}>
-            <Text style={s.errorText}>{error}</Text>
+            {appleAvailable ? (
+              <TouchableOpacity
+                style={[s.authBtn, loading && s.disabled]}
+                onPress={handleAppleSignIn}
+                disabled={loading}
+                accessibilityRole="button"
+              >
+                <Image source={APPLE_MARK} style={s.authBtnMark} accessibilityElementsHidden />
+                <Text style={s.authBtnText}>Continue with Apple</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[s.authBtn, s.emailBtn, loading && s.disabled]}
+              onPress={handleEmailSignIn}
+              disabled={loading}
+              accessibilityRole="button"
+            >
+              <Text style={[s.authBtnText, s.emailBtnText]}>Continue with email</Text>
+            </TouchableOpacity>
+
+            <Text style={s.terms}>Privacy Policy · Terms of Service</Text>
           </View>
-        )}
-
-        <TouchableOpacity
-          accessibilityRole="button"
-          style={[s.authBtn, loading && s.disabled]}
-          onPress={handleGoogleSignIn}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color={colors.textPrimary} />
-          ) : (
-            <>
-              <Text style={s.authBtnIcon}>G</Text>
-              <Text style={s.authBtnText}>Continue with Google</Text>
-            </>
-          )}
-        </TouchableOpacity>
-
-        {appleAvailable && (
-          <TouchableOpacity
-            style={[s.authBtn, loading && s.disabled]}
-            onPress={handleAppleSignIn}
-            disabled={loading}
-            accessibilityRole="button"
-          >
-            <Text style={s.authBtnIcon}></Text>
-            <Text style={s.authBtnText}>Continue with Apple</Text>
-          </TouchableOpacity>
-        )}
-
-        <TouchableOpacity
-          style={[s.authBtn, s.emailBtn, loading && s.disabled]}
-          onPress={handleEmailSignIn}
-          disabled={loading}
-          accessibilityRole="button"
-        >
-          <Text style={[s.authBtnText, s.emailBtnText]}>Continue with email</Text>
-        </TouchableOpacity>
-
-        <Text style={s.trust}>We never store your bank passwords.</Text>
-        <Text style={s.terms}>
-          By continuing, you agree to our Terms of Service and Privacy Policy.
-        </Text>
-
-      </View>
-    </SafeAreaView>
+        </View>
+      </ImageBackground>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  safe:          { flex: 1, backgroundColor: colors.bgPage },
-  container:     { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-
-  icon:          { width: 112, height: 112, marginBottom: 24 },
-  title:         { fontSize: 32, fontWeight: '900', color: colors.primary, marginBottom: 8 },
-  subtitle:      { fontSize: 16, color: colors.textMuted, textAlign: 'center', lineHeight: 26, marginBottom: 36 },
+  root:          { flex: 1, backgroundColor: colors.bgHero },
+  hero:          { flex: 1 },
+  heroImage:     { width: '100%', height: '100%' },
+  scrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  // Align to blank mint card face in login-hero.jpg (face ≈ 40–54% of 576×1024 asset).
+  brandAnchor: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '40%',
+    height: '14%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  brandMark: {
+    color: BRAND_COLOR,
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+  },
+  content:       { flex: 1, paddingHorizontal: 22, zIndex: 1 },
+  spacer:        { flex: 1 },
+  // Match original reference: airy capsule stack above soft footer.
+  stack:         { gap: 16 },
 
   errorBox:      { backgroundColor: colors.errorBg, borderRadius: radii.md, padding: 12,
-                   marginBottom: 16, width: '100%' },
+                   marginBottom: 12, width: '100%' },
   errorText:     { color: colors.error, fontSize: 14, textAlign: 'center' },
 
   authBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-                   backgroundColor: '#FFFFFF', borderRadius: radii.full,
-                   minHeight: 52, paddingVertical: 14, paddingHorizontal: 24,
-                   width: '100%', marginBottom: 12, ...shadow.sm },
+                   gap: 10, backgroundColor: colors.creamPill, borderRadius: radii.full,
+                   minHeight: 52, paddingVertical: 14, paddingHorizontal: 20,
+                   width: '100%' },
   emailBtn:      { backgroundColor: 'transparent', borderWidth: 1.5,
-                   borderColor: colors.gold, shadowOpacity: 0, elevation: 0 },
+                   borderColor: colors.creamPill },
   disabled:      { opacity: 0.5 },
 
-  authBtnIcon:   { fontSize: 18, marginRight: 10, fontWeight: '700', color: colors.textPrimary },
-  authBtnText:   { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
-  emailBtnText:  { color: colors.gold },
+  authBtnMark:   { width: 18, height: 18, resizeMode: 'contain' },
+  authBtnText:   { fontSize: 16, fontWeight: '500', color: colors.textPrimary },
+  emailBtnText:  { color: colors.creamPill },
 
-  trust:         { fontSize: 12, color: colors.goldSoft, textAlign: 'center', marginTop: 16 },
-  terms:         { fontSize: 11, color: colors.goldSoft, textAlign: 'center',
-                   lineHeight: 18, marginTop: 8, paddingHorizontal: 8 },
+  terms:         { fontSize: 13, color: colors.creamPill, textAlign: 'center',
+                   marginTop: 12, paddingHorizontal: 8 },
 });

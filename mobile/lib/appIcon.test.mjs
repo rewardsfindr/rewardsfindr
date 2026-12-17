@@ -107,11 +107,23 @@ function assertNear(actual, expected, tol, label) {
   }
 }
 
-test('login and home brand use logo.png; home has no header wordmark', () => {
+test('login uses onboarding hero art; home brand uses logo.png with no header wordmark', () => {
   const login = fs.readFileSync(path.join(root, 'app/login.js'), 'utf8');
   const brand = fs.readFileSync(path.join(root, 'components/HomeBrand.js'), 'utf8');
   const index = fs.readFileSync(path.join(root, 'app/index.js'), 'utf8');
-  assert.match(login, /require\(\s*['"]\.\.\/assets\/logo\.png['"]\s*\)/);
+  assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/login-hero\.jpg['"]\s*\)/);
+  assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/google-g\.png['"]\s*\)/);
+  assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/apple-mark\.png['"]\s*\)/);
+  // Single RN Text overlay on blank mint card — not painted into the JPEG (avoids ghost layers).
+  const loginCode = login.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const brandHits = loginCode.match(/RewardsFindr/g) || [];
+  assert.equal(brandHits.length, 2); // accessibilityLabel + visible Text only
+  assert.match(login, /accessibilityLabel="RewardsFindr"/);
+  assert.match(login, /brandAnchor/);
+  assert.match(login, /#FDF8E1/);
+  assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/google-g.png')), true);
+  assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/apple-mark.png')), true);
+  assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/login-hero.jpg')), true);
   assert.match(brand, /require\(\s*['"]\.\.\/assets\/logo\.png['"]\s*\)/);
   assert.match(brand, /RewardsFindr/);
   assert.equal(index.includes('HomeHeader'), false);

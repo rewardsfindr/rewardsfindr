@@ -1,5 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   CONNECT_BANK_COPY,
   ONBOARDING_PAGES,
@@ -9,12 +12,37 @@ import {
   nextOnboardingIndex,
 } from './onboardingContent.js';
 
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const ONBOARDING_ART_KEYS = ['value', 'sync', 'search'];
+
 test('onboarding has exactly three product-aligned pages', () => {
   assert.equal(ONBOARDING_PAGES.length, 3);
   assert.deepEqual(ONBOARDING_PAGES.map((p) => p.key), ['value', 'sync', 'search']);
-  assert.match(ONBOARDING_PAGES[1].body, /Chase, Amex, Wells Fargo, Citi, and US Bank/);
+  assert.match(ONBOARDING_PAGES[1].body, /all your bank offers/i);
   assert.match(ONBOARDING_PAGES[1].body, /never store your bank password/i);
+  assert.deepEqual(ONBOARDING_PAGES.map((p) => p.art), ['value', 'sync', 'search']);
   assert.equal(ONBOARDING_PAGES[2].cta, 'Get started');
+});
+
+test('onboarding carousel art files exist and are pairwise distinct by bytes', () => {
+  const buffers = ONBOARDING_ART_KEYS.map((key) => {
+    const rel = path.join('assets/onboarding', `${key}.jpg`);
+    const abs = path.join(root, rel);
+    assert.equal(fs.existsSync(abs), true, `${rel} must exist`);
+    const buf = fs.readFileSync(abs);
+    assert.ok(buf.length > 0, `${rel} must be non-empty`);
+    return { key, rel, buf };
+  });
+
+  for (let i = 0; i < buffers.length; i++) {
+    for (let j = i + 1; j < buffers.length; j++) {
+      assert.equal(
+        buffers[i].buf.equals(buffers[j].buf),
+        false,
+        `${buffers[i].rel} and ${buffers[j].rel} must not be byte-identical`,
+      );
+    }
+  }
 });
 
 test('connect-bank copy names live banks only', () => {
