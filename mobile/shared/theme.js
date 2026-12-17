@@ -16,6 +16,11 @@ export const colors = {
   primaryLight:  '#85bb65',  // dollar bill green (main accent)
   accent:        '#6aaa45',  // slightly deeper accent
 
+  // Onboarding / auth CTAs — champagne gold (approved sign-in look)
+  gold:          '#C9A66B',
+  goldSoft:      'rgba(201,166,107,0.85)',
+  goldMuted:     'rgba(201,166,107,0.35)',
+
   // Text
   textPrimary:   '#1a1a1a',
   textSecondary: '#4b5563',
