@@ -1,121 +1,30 @@
 // ─────────────────────────────────────────────
 // FIRST-RUN ONBOARDING CAROUSEL
-// 3 value pages → connect-bank soft prompt.
-// Skip jumps to connect-bank (not straight to home).
+// Full-bleed art + cream copy + gold CTAs.
+// Skip / finish → connect-bank soft prompt.
 // ─────────────────────────────────────────────
 import React, { useRef, useState } from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, SafeAreaView,
-  Dimensions, ScrollView,
+  View, Text, ImageBackground, TouchableOpacity, StyleSheet,
+  Dimensions, ScrollView, StatusBar,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ONBOARDING_PAGES, nextOnboardingIndex } from '../lib/onboardingContent.js';
-import { colors, radii, shadow } from '../shared/theme.js';
+import { colors, radii } from '../shared/theme.js';
 
 const { width } = Dimensions.get('window');
 const PAGES = ONBOARDING_PAGES;
 
-function Visual({ type }) {
-  if (type === 'cards') {
-    return (
-      <View style={v.wrap}>
-        <View style={[v.card, v.cardBack]} />
-        <View style={[v.card, v.cardFront]}>
-          <Text style={v.pct}>5%</Text>
-          <Text style={v.pctLabel}>cash back</Text>
-        </View>
-      </View>
-    );
-  }
-  if (type === 'banks') {
-    return (
-      <View style={v.wrap}>
-        <View style={v.bankRow}>
-          <View style={[v.bankPill, { backgroundColor: colors.chase }]}>
-            <Text style={v.bankText}>Chase</Text>
-          </View>
-          <View style={[v.bankPill, { backgroundColor: colors.amex }]}>
-            <Text style={v.bankText}>Amex</Text>
-          </View>
-        </View>
-        <Text style={v.hint}>Secure offer sync</Text>
-      </View>
-    );
-  }
-  return (
-    <View style={v.wrap}>
-      <View style={v.searchBox}>
-        <Text style={v.searchPlaceholder}>Search Target…</Text>
-      </View>
-      <View style={v.result}>
-        <Text style={v.bestLabel}>Best card</Text>
-        <Text style={v.bestValue}>Chase Freedom · 5%</Text>
-      </View>
-    </View>
-  );
-}
-
-const v = StyleSheet.create({
-  wrap: {
-    height: 180,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 28,
-  },
-  card: {
-    width: 140,
-    height: 88,
-    borderRadius: radii.lg,
-    backgroundColor: colors.primary,
-    ...shadow.md,
-  },
-  cardBack: {
-    position: 'absolute',
-    transform: [{ rotate: '-8deg' }, { translateX: -18 }],
-    backgroundColor: colors.primaryLight,
-    opacity: 0.85,
-  },
-  cardFront: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    transform: [{ rotate: '4deg' }],
-  },
-  pct: { color: colors.textOnDark, fontSize: 28, fontWeight: '900' },
-  pctLabel: { color: colors.textOnDarkSub, fontSize: 12, fontWeight: '600' },
-  bankRow: { flexDirection: 'row', gap: 12 },
-  bankPill: {
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    borderRadius: radii.md,
-  },
-  bankText: { color: '#fff', fontWeight: '700', fontSize: 16 },
-  hint: { marginTop: 16, color: colors.textMuted, fontSize: 13 },
-  searchBox: {
-    width: '100%',
-    maxWidth: 260,
-    backgroundColor: colors.bgCard,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    ...shadow.sm,
-  },
-  searchPlaceholder: { color: colors.textMuted, fontSize: 15 },
-  result: {
-    marginTop: 14,
-    width: '100%',
-    maxWidth: 260,
-    backgroundColor: colors.successBg,
-    borderRadius: radii.md,
-    padding: 14,
-  },
-  bestLabel: { fontSize: 12, color: colors.successText, fontWeight: '600', marginBottom: 4 },
-  bestValue: { fontSize: 16, color: colors.primary, fontWeight: '800' },
-});
+const ART = {
+  value: require('../assets/onboarding/value.jpg'),
+  sync: require('../assets/onboarding/sync.jpg'),
+  search: require('../assets/onboarding/search.jpg'),
+};
 
 export default function OnboardingScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const scrollRef = useRef(null);
   const [index, setIndex] = useState(0);
 
@@ -138,19 +47,13 @@ export default function OnboardingScreen() {
     setIndex(page);
   };
 
+  const bottomPad = Math.max(insets.bottom, 26);
+  const topPad = Math.max(insets.top, 12);
+
   return (
-    <SafeAreaView style={s.safe}>
+    <View style={s.root}>
+      <StatusBar barStyle="light-content" />
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={s.topBar}>
-        <TouchableOpacity onPress={goConnect} accessibilityRole="button">
-          <Text style={s.skip}>Skip</Text>
-        </TouchableOpacity>
-        <View style={s.dots}>
-          {PAGES.map((p, i) => (
-            <View key={p.key} style={[s.dot, i === index && s.dotActive]} />
-          ))}
-        </View>
-      </View>
 
       <ScrollView
         ref={scrollRef}
@@ -159,39 +62,108 @@ export default function OnboardingScreen() {
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={onScrollEnd}
         style={s.pager}
+        bounces={false}
       >
         {PAGES.map((page) => (
-          <View key={page.key} style={[s.page, { width }]}>
-            <Visual type={page.visual} />
-            <Text style={s.title}>{page.title}</Text>
-            <Text style={s.body}>{page.body}</Text>
-          </View>
+          <ImageBackground
+            key={page.key}
+            source={ART[page.art] || ART.value}
+            style={[s.page, { width }]}
+            resizeMode="cover"
+            imageStyle={s.pageImage}
+          >
+            <View style={s.scrim} pointerEvents="none" />
+            <View
+              style={[
+                s.pageInner,
+                {
+                  paddingTop: topPad + 36,
+                  paddingBottom: bottomPad + 110,
+                },
+              ]}
+            >
+              <View style={s.spacer} />
+              <View style={s.copyBlock}>
+                <Text style={s.title}>{page.title}</Text>
+                <Text style={s.body}>{page.body}</Text>
+              </View>
+            </View>
+          </ImageBackground>
         ))}
       </ScrollView>
 
-      <View style={s.footer}>
+      <View style={[s.topBar, { paddingTop: topPad }]} pointerEvents="box-none">
+        <TouchableOpacity onPress={goConnect} accessibilityRole="button" hitSlop={12}>
+          <Text style={s.skip}>Skip</Text>
+        </TouchableOpacity>
+      </View>
+
+      <View style={[s.footer, { paddingBottom: bottomPad }]} pointerEvents="box-none">
+        <View style={s.dots}>
+          {PAGES.map((p, i) => (
+            <View key={p.key} style={[s.dot, i === index && s.dotActive]} />
+          ))}
+        </View>
         <TouchableOpacity style={s.cta} onPress={onNext} accessibilityRole="button">
           <Text style={s.ctaText}>
             {index >= PAGES.length - 1 ? 'Get started' : 'Next'}
           </Text>
         </TouchableOpacity>
       </View>
-    </SafeAreaView>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  safe:   { flex: 1, backgroundColor: colors.bgPage },
-  topBar: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 24,
-    paddingTop: 8,
-    paddingBottom: 8,
+  root:   { flex: 1, backgroundColor: colors.bgHero },
+  pager:  { flex: 1 },
+  page:   { flex: 1 },
+  pageImage: { width: '100%', height: '100%' },
+  scrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.22)',
   },
-  skip: { fontSize: 15, color: colors.goldSoft, fontWeight: '600' },
-  dots: { flexDirection: 'row', gap: 6 },
+  pageInner: {
+    flex: 1,
+    paddingHorizontal: 22,
+  },
+  spacer: { flex: 1 },
+  copyBlock: {
+    alignItems: 'center',
+    gap: 12,
+  },
+  title: {
+    fontSize: 26,
+    fontWeight: '800',
+    color: colors.cream,
+    textAlign: 'center',
+    lineHeight: 32,
+  },
+  body: {
+    fontSize: 16,
+    color: colors.creamMuted,
+    lineHeight: 24,
+    textAlign: 'center',
+  },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    paddingHorizontal: 22,
+    alignItems: 'flex-end',
+  },
+  skip: { fontSize: 15, color: colors.goldSoft, fontWeight: '500', paddingVertical: 4, paddingHorizontal: 2 },
+  footer: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 22,
+    gap: 12,
+    alignItems: 'center',
+  },
+  dots: { flexDirection: 'row', gap: 6, justifyContent: 'center' },
   dot: {
     width: 6,
     height: 6,
@@ -199,26 +171,8 @@ const s = StyleSheet.create({
     backgroundColor: colors.goldMuted,
   },
   dotActive: { backgroundColor: colors.gold, width: 18 },
-  pager: { flex: 1 },
-  page: {
-    paddingHorizontal: 32,
-    justifyContent: 'center',
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: '900',
-    color: colors.primary,
-    marginBottom: 12,
-    textAlign: 'center',
-  },
-  body: {
-    fontSize: 16,
-    color: colors.textMuted,
-    lineHeight: 24,
-    textAlign: 'center',
-  },
-  footer: { padding: 24, paddingBottom: 16 },
   cta: {
+    width: '100%',
     backgroundColor: 'transparent',
     borderWidth: 1.5,
     borderColor: colors.gold,
@@ -228,5 +182,5 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  ctaText: { color: colors.gold, fontSize: 16, fontWeight: '700' },
+  ctaText: { color: colors.gold, fontSize: 16, fontWeight: '500' },
 });

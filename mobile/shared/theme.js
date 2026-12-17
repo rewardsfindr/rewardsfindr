@@ -21,6 +21,11 @@ export const colors = {
   goldSoft:      'rgba(201,166,107,0.85)',
   goldMuted:     'rgba(201,166,107,0.35)',
 
+  // Onboarding / auth walkthrough surfaces
+  cream:         '#F7F3EA',
+  creamMuted:    'rgba(247,243,234,0.78)',
+  bgHero:        '#0B0F0C',
+
   // Text
   textPrimary:   '#1a1a1a',
   textSecondary: '#4b5563',

@@ -107,11 +107,11 @@ function assertNear(actual, expected, tol, label) {
   }
 }
 
-test('login and home brand use logo.png; home has no header wordmark', () => {
+test('login uses onboarding hero art; home brand uses logo.png with no header wordmark', () => {
   const login = fs.readFileSync(path.join(root, 'app/login.js'), 'utf8');
   const brand = fs.readFileSync(path.join(root, 'components/HomeBrand.js'), 'utf8');
   const index = fs.readFileSync(path.join(root, 'app/index.js'), 'utf8');
-  assert.match(login, /require\(\s*['"]\.\.\/assets\/logo\.png['"]\s*\)/);
+  assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/login-hero\.jpg['"]\s*\)/);
   assert.match(brand, /require\(\s*['"]\.\.\/assets\/logo\.png['"]\s*\)/);
   assert.match(brand, /RewardsFindr/);
   assert.equal(index.includes('HomeHeader'), false);

@@ -12,8 +12,9 @@ import {
 test('onboarding has exactly three product-aligned pages', () => {
   assert.equal(ONBOARDING_PAGES.length, 3);
   assert.deepEqual(ONBOARDING_PAGES.map((p) => p.key), ['value', 'sync', 'search']);
-  assert.match(ONBOARDING_PAGES[1].body, /Chase, Amex, Wells Fargo, Citi, and US Bank/);
+  assert.match(ONBOARDING_PAGES[1].body, /all your bank offers/i);
   assert.match(ONBOARDING_PAGES[1].body, /never store your bank password/i);
+  assert.deepEqual(ONBOARDING_PAGES.map((p) => p.art), ['value', 'sync', 'search']);
   assert.equal(ONBOARDING_PAGES[2].cta, 'Get started');
 });
 

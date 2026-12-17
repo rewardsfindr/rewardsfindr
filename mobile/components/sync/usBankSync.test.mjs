@@ -140,7 +140,7 @@ test('US Bank opens Account login first with offersUrl force path and is marked 
   const [supported, comingSoon] = faq.a.split('coming soon');
   assert.match(supported, /US Bank/);
   assert.equal(comingSoon.includes('US Bank'), false);
-  assert.match(ONBOARDING_PAGES[1].body, /US Bank/);
+  assert.match(ONBOARDING_PAGES[1].body, /all your bank offers/i);
   assert.equal(CONNECT_BANK_COPY.footnote.includes('US Bank'), false);
 });
 

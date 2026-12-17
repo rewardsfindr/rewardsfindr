@@ -193,7 +193,7 @@ test('Citi opens Merchant Offers and is marked supported', () => {
   const [supported, comingSoon] = faq.a.split('coming soon');
   assert.match(supported, /Citi/);
   assert.equal(comingSoon.includes('Citi'), false);
-  assert.match(ONBOARDING_PAGES[1].body, /Citi/);
+  assert.match(ONBOARDING_PAGES[1].body, /all your bank offers/i);
   assert.equal(CONNECT_BANK_COPY.footnote.includes('Citi'), false);
 });
 

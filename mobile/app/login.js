@@ -1,15 +1,16 @@
 // ─────────────────────────────────────────────
 // LOGIN SCREEN
-// Google, Apple (iOS), and Email sign-in.
+// Full-bleed dark hero + Google / Apple / email.
 // On success, _layout.js routes to onboarding or home.
 // ─────────────────────────────────────────────
 import React, { useEffect, useState } from 'react';
 import {
-  View, Text, Image, TouchableOpacity, ActivityIndicator,
-  StyleSheet, SafeAreaView, Platform,
+  View, Text, ImageBackground, TouchableOpacity, ActivityIndicator,
+  StyleSheet, Platform, StatusBar,
 } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import Constants from 'expo-constants';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GoogleSignin, statusCodes } from '@react-native-google-signin/google-signin';
 import {
   GoogleAuthProvider, OAuthProvider, getRedirectResult,
@@ -17,7 +18,11 @@ import {
 } from 'firebase/auth';
 import { getAuthInstance } from '../lib/firebaseClient.js';
 import { getGoogleWebClientId } from '../lib/googleWebClientId.js';
-import { colors, radii, shadow } from '../shared/theme.js';
+import { colors, radii } from '../shared/theme.js';
+
+// Card-fan hero with in-art RewardsFindr wordmark (matches approved sign-in mock).
+// Store also ships login.png (alternate photo hero) under the same folder.
+const LOGIN_ART = require('../assets/onboarding/login-hero.jpg');
 
 let AppleAuthentication = null;
 if (Platform.OS === 'ios') {
@@ -49,6 +54,7 @@ if (Platform.OS !== 'web' && googleWebClientId) {
 
 export default function LoginScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [appleAvailable, setAppleAvailable] = useState(false);
@@ -160,97 +166,107 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={s.safe}>
+    <View style={s.root}>
+      <StatusBar barStyle="light-content" />
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={s.container}>
+      <ImageBackground
+        source={LOGIN_ART}
+        style={s.hero}
+        resizeMode="cover"
+        imageStyle={s.heroImage}
+      >
+        <View style={s.scrim} pointerEvents="none" />
+        <View
+          style={[
+            s.content,
+            {
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: Math.max(insets.bottom, 26),
+            },
+          ]}
+        >
+          <View style={s.spacer} />
 
-        <Image
-          source={require('../assets/logo.png')}
-          style={s.icon}
-          accessible={false}
-        />
+          {error ? (
+            <View style={s.errorBox}>
+              <Text style={s.errorText}>{error}</Text>
+            </View>
+          ) : null}
 
-        <Text style={s.title}>RewardsFindr</Text>
-        <Text style={s.subtitle}>Find the best card rewards{"\n"}for any store</Text>
+          <View style={s.stack}>
+            <TouchableOpacity
+              accessibilityRole="button"
+              style={[s.authBtn, loading && s.disabled]}
+              onPress={handleGoogleSignIn}
+              disabled={loading}
+            >
+              {loading ? (
+                <ActivityIndicator color={colors.textPrimary} />
+              ) : (
+                <>
+                  <Text style={s.authBtnIcon}>G</Text>
+                  <Text style={s.authBtnText}>Continue with Google</Text>
+                </>
+              )}
+            </TouchableOpacity>
 
-        {error && (
-          <View style={s.errorBox}>
-            <Text style={s.errorText}>{error}</Text>
+            {appleAvailable ? (
+              <TouchableOpacity
+                style={[s.authBtn, loading && s.disabled]}
+                onPress={handleAppleSignIn}
+                disabled={loading}
+                accessibilityRole="button"
+              >
+                <Text style={s.authBtnIcon}></Text>
+                <Text style={s.authBtnText}>Continue with Apple</Text>
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              style={[s.authBtn, s.emailBtn, loading && s.disabled]}
+              onPress={handleEmailSignIn}
+              disabled={loading}
+              accessibilityRole="button"
+            >
+              <Text style={[s.authBtnText, s.emailBtnText]}>Continue with email</Text>
+            </TouchableOpacity>
+
+            <Text style={s.terms}>Privacy Policy · Terms of Service</Text>
           </View>
-        )}
-
-        <TouchableOpacity
-          accessibilityRole="button"
-          style={[s.authBtn, loading && s.disabled]}
-          onPress={handleGoogleSignIn}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color={colors.textPrimary} />
-          ) : (
-            <>
-              <Text style={s.authBtnIcon}>G</Text>
-              <Text style={s.authBtnText}>Continue with Google</Text>
-            </>
-          )}
-        </TouchableOpacity>
-
-        {appleAvailable && (
-          <TouchableOpacity
-            style={[s.authBtn, loading && s.disabled]}
-            onPress={handleAppleSignIn}
-            disabled={loading}
-            accessibilityRole="button"
-          >
-            <Text style={s.authBtnIcon}></Text>
-            <Text style={s.authBtnText}>Continue with Apple</Text>
-          </TouchableOpacity>
-        )}
-
-        <TouchableOpacity
-          style={[s.authBtn, s.emailBtn, loading && s.disabled]}
-          onPress={handleEmailSignIn}
-          disabled={loading}
-          accessibilityRole="button"
-        >
-          <Text style={[s.authBtnText, s.emailBtnText]}>Continue with email</Text>
-        </TouchableOpacity>
-
-        <Text style={s.trust}>We never store your bank passwords.</Text>
-        <Text style={s.terms}>
-          By continuing, you agree to our Terms of Service and Privacy Policy.
-        </Text>
-
-      </View>
-    </SafeAreaView>
+        </View>
+      </ImageBackground>
+    </View>
   );
 }
 
 const s = StyleSheet.create({
-  safe:          { flex: 1, backgroundColor: colors.bgPage },
-  container:     { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 },
-
-  icon:          { width: 112, height: 112, marginBottom: 24 },
-  title:         { fontSize: 32, fontWeight: '900', color: colors.primary, marginBottom: 8 },
-  subtitle:      { fontSize: 16, color: colors.textMuted, textAlign: 'center', lineHeight: 26, marginBottom: 36 },
+  root:          { flex: 1, backgroundColor: colors.bgHero },
+  hero:          { flex: 1 },
+  heroImage:     { width: '100%', height: '100%' },
+  scrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.28)',
+  },
+  content:       { flex: 1, paddingHorizontal: 22 },
+  spacer:        { flex: 1 },
+  stack:         { gap: 12 },
 
   errorBox:      { backgroundColor: colors.errorBg, borderRadius: radii.md, padding: 12,
-                   marginBottom: 16, width: '100%' },
+                   marginBottom: 12, width: '100%' },
   errorText:     { color: colors.error, fontSize: 14, textAlign: 'center' },
 
   authBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
                    backgroundColor: '#FFFFFF', borderRadius: radii.full,
                    minHeight: 52, paddingVertical: 14, paddingHorizontal: 24,
-                   width: '100%', marginBottom: 12, ...shadow.sm },
+                   width: '100%' },
   emailBtn:      { backgroundColor: 'transparent', borderWidth: 1.5,
-                   borderColor: colors.gold, shadowOpacity: 0, elevation: 0 },
+                   borderColor: colors.gold },
   disabled:      { opacity: 0.5 },
 
   authBtnIcon:   { fontSize: 18, marginRight: 10, fontWeight: '700', color: colors.textPrimary },
-  authBtnText:   { fontSize: 16, fontWeight: '600', color: colors.textPrimary },
+  authBtnText:   { fontSize: 16, fontWeight: '500', color: colors.textPrimary },
   emailBtnText:  { color: colors.gold },
 
-  trust:         { fontSize: 12, color: colors.goldSoft, textAlign: 'center', marginTop: 16 },
-  terms:         { fontSize: 11, color: colors.goldSoft, textAlign: 'center',
-                   lineHeight: 18, marginTop: 8, paddingHorizontal: 8 },
+  terms:         { fontSize: 13, color: colors.goldSoft, textAlign: 'center',
+                   marginTop: 8, paddingHorizontal: 8 },
 });
