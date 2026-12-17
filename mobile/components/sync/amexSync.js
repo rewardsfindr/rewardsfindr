@@ -186,8 +186,19 @@ const AMEX_FORCE_OFFERS_REFRESH_INNER = `
   }
   function toggleChip(chip) {
     if (!chip) return false;
+    // The first click narrows the hub to one category and that response often
+    // returns before the restoring click. Hold the post until the restoring
+    // request answers so the category page cannot replace the card's offers.
+    // A payload already in hand (prePoke) is the unfiltered hub and may post.
+    if (window.__amexBest) window.__amexBest.prePoke = true;
+    window.__amexFilterHold = true;
     chip.click();
     setTimeout(function() {
+      var kept = window.__amexBest;
+      window.__amexCaptureGeneration = (window.__amexCaptureGeneration || 0) + 1;
+      window.__amexFilterRestoreGen = window.__amexCaptureGeneration;
+      window.__amexBest = kept;
+      window.__amexFilterHold = true;
       try { chip.click(); } catch (e2) {}
     }, 450);
     return true;
@@ -258,8 +269,10 @@ export const buildAmexSwitchCardJs = (
         }
         // Responses already in flight belong to the card we are leaving.
         // Bump the generation before the click so only this card's replies are saved.
+        // Clear a filter hold from the card we left so this card can still post.
         window.__amexCaptureGeneration = (window.__amexCaptureGeneration || 0) + 1;
         window.__amexBest = null;
+        window.__amexFilterHold = false;
         clearTimeout(window.__amexQuietTimer);
         option.click();
         ${refreshCall}
@@ -361,7 +374,11 @@ export const buildAmexJsonCaptureJs = () => `
       }
 
       function postBest() {
+        // Category page from the filter poke: do not post until the restoring
+        // click's request has been answered. A pre-poke payload is unfiltered.
+        if (window.__amexFilterHold && !(window.__amexBest && window.__amexBest.prePoke)) return;
         if (!window.__amexJsonCaptureArmed || !window.__amexBest) return;
+        window.__amexFilterHold = false;
         window.__amexJsonCaptureArmed = false;
         var best = window.__amexBest;
         window.__amexBest = null;
@@ -386,6 +403,12 @@ export const buildAmexJsonCaptureJs = () => `
           var responseType = parsed && parsed.responseType;
           if (responseType !== 'REPLACE' && responseType !== 'UPDATE') return;
           if (!window.__amexJsonCaptureArmed) return;
+          // Only the request started by the restoring click ends the hold.
+          // The category response from the first click shares the old generation.
+          if (window.__amexFilterHold && window.__amexFilterRestoreGen
+              && sentGen === window.__amexFilterRestoreGen) {
+            window.__amexFilterHold = false;
+          }
           var count = countOffers(parsed);
           if (!window.__amexBest || count >= window.__amexBest.count) {
             window.__amexBest = { json: parsed, count: count };
