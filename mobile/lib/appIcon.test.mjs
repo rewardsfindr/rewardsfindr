@@ -114,8 +114,13 @@ test('login uses onboarding hero art; home brand uses logo.png with no header wo
   assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/login-hero\.jpg['"]\s*\)/);
   assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/google-g\.png['"]\s*\)/);
   assert.match(login, /require\(\s*['"]\.\.\/assets\/onboarding\/apple-mark\.png['"]\s*\)/);
-  // Brand lives in hero art only — no separate RewardsFindr title overlay on login.
-  assert.equal(/RewardsFindr/.test(login.replace(/\/\/.*$/gm, '')), false);
+  // Single RN Text overlay on blank mint card — not painted into the JPEG (avoids ghost layers).
+  const loginCode = login.replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  const brandHits = loginCode.match(/RewardsFindr/g) || [];
+  assert.equal(brandHits.length, 2); // accessibilityLabel + visible Text only
+  assert.match(login, /accessibilityLabel="RewardsFindr"/);
+  assert.match(login, /brandAnchor/);
+  assert.match(login, /#FDF8E1/);
   assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/google-g.png')), true);
   assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/apple-mark.png')), true);
   assert.equal(fs.existsSync(path.join(root, 'assets/onboarding/login-hero.jpg')), true);

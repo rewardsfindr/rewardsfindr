@@ -20,11 +20,13 @@ import { getAuthInstance } from '../lib/firebaseClient.js';
 import { getGoogleWebClientId } from '../lib/googleWebClientId.js';
 import { colors, radii } from '../shared/theme.js';
 
-// Card-fan hero with in-art RewardsFindr wordmark (matches approved sign-in mock).
+// Card-fan hero with blank mint center card; brand is a real Text overlay (not painted into the JPEG).
 // Store also ships login.png (alternate photo hero) under the same folder.
 const LOGIN_ART = require('../assets/onboarding/login-hero.jpg');
 const GOOGLE_MARK = require('../assets/onboarding/google-g.png');
 const APPLE_MARK = require('../assets/onboarding/apple-mark.png');
+// Hero asset is 576×1024; mint card face ≈ y 40–54%. Absolute % tracks cover scale on tall phones.
+const BRAND_COLOR = '#FDF8E1';
 
 let AppleAuthentication = null;
 if (Platform.OS === 'ios') {
@@ -179,6 +181,17 @@ export default function LoginScreen() {
       >
         <View style={s.scrim} pointerEvents="none" />
         <View
+          style={s.brandAnchor}
+          pointerEvents="none"
+          accessible
+          accessibilityRole="header"
+          accessibilityLabel="RewardsFindr"
+        >
+          <Text style={s.brandMark} importantForAccessibility="no">
+            RewardsFindr
+          </Text>
+        </View>
+        <View
           style={[
             s.content,
             {
@@ -249,7 +262,25 @@ const s = StyleSheet.create({
     ...StyleSheet.absoluteFillObject,
     backgroundColor: 'rgba(0,0,0,0.28)',
   },
-  content:       { flex: 1, paddingHorizontal: 22 },
+  // Align to blank mint card face in login-hero.jpg (face ≈ 40–54% of 576×1024 asset).
+  brandAnchor: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    top: '40%',
+    height: '14%',
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 2,
+  },
+  brandMark: {
+    color: BRAND_COLOR,
+    fontSize: 30,
+    fontWeight: '700',
+    letterSpacing: -0.4,
+    textAlign: 'center',
+  },
+  content:       { flex: 1, paddingHorizontal: 22, zIndex: 1 },
   spacer:        { flex: 1 },
   // Match original reference: airy capsule stack above soft footer.
   stack:         { gap: 16 },
