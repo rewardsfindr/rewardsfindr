@@ -922,11 +922,29 @@ test('a shorter US Bank page does not replace a longer saved card', () => {
   );
   assert.equal(storage.value, before);
 
+  // Capture posts this when offerCount is absent and the first page stops
+  // growing. That page is not a declared full catalog, so it must not shrink.
+  const undeclared = {
+    ...partial,
+    json: { ads: partial.json.ads },
+  };
+  assert.throws(
+    () => persist(undeclared),
+    (err) => err.code === 'SNAPSHOT_REFUSED' && /partial offer list/.test(err.message)
+  );
+  assert.equal(storage.value, before);
+
   // Empty phone, complete list (ads === offerCount), and equal-length still allow.
   storage.value = JSON.stringify([
     { id: 'c', bank: 'chase', cardName: 'Freedom', phase: '', merchantName: 'Nike' },
   ]);
   persist(partial);
+  assert.equal(JSON.parse(storage.value).filter(o => o.bank === 'us_bank').length, 1);
+
+  storage.value = JSON.stringify([
+    { id: 'c', bank: 'chase', cardName: 'Freedom', phase: '', merchantName: 'Nike' },
+  ]);
+  persist(undeclared);
   assert.equal(JSON.parse(storage.value).filter(o => o.bank === 'us_bank').length, 1);
 
   storage.value = before;
