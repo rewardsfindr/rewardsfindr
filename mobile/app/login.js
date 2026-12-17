@@ -259,17 +259,17 @@ const s = StyleSheet.create({
   errorText:     { color: colors.error, fontSize: 14, textAlign: 'center' },
 
   authBtn:       { flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-                   gap: 10, backgroundColor: '#FFFFFF', borderRadius: radii.full,
+                   gap: 10, backgroundColor: colors.creamPill, borderRadius: radii.full,
                    minHeight: 52, paddingVertical: 14, paddingHorizontal: 20,
                    width: '100%' },
   emailBtn:      { backgroundColor: 'transparent', borderWidth: 1.5,
-                   borderColor: colors.gold },
+                   borderColor: colors.creamPill },
   disabled:      { opacity: 0.5 },
 
   authBtnMark:   { width: 18, height: 18, resizeMode: 'contain' },
   authBtnText:   { fontSize: 16, fontWeight: '500', color: colors.textPrimary },
-  emailBtnText:  { color: colors.gold },
+  emailBtnText:  { color: colors.creamPill },
 
-  terms:         { fontSize: 13, color: colors.goldSoft, textAlign: 'center',
+  terms:         { fontSize: 13, color: colors.creamPill, textAlign: 'center',
                    marginTop: 12, paddingHorizontal: 8 },
 });
